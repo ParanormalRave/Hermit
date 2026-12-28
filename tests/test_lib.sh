@@ -484,6 +484,30 @@ check_val "rsync exit 11 is a drive problem" 3 "$(rsync_exit_to_hermit 11)"
 check_val "rsync exit 12 is a drive problem" 3 "$(rsync_exit_to_hermit 12)"
 check_val "an unknown rsync exit is a plain failure" 1 "$(rsync_exit_to_hermit 5)"
 
+# ---- pkg_list_manual: a fake apt-mark stands in for the real one ----
+BIN="$FAKE_HOME/bin"
+mkdir -p "$BIN"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\ncat "%s/apt-mark.out"\nexit "${FAKE_APT_RC:-0}"\n' "$FAKE_HOME" >"$BIN/apt-mark"
+chmod +x "$BIN/apt-mark"
+pkgs() { printf '%b' "$1" >"$FAKE_HOME/apt-mark.out"; PATH="$BIN:$PATH" pkg_list_manual | tr '\n' ' '; }
+check_val "pkg_list_manual: sorted, no duplicates, no blank lines" "curl git zsh " "$(pkgs 'zsh\ngit\n\ncurl\ngit\n')"
+check_val "pkg_list_manual: a multiarch name is kept" "libc6:i386 " "$(pkgs 'libc6:i386\n')"
+check_val "pkg_list_manual: a name that looks like an option is dropped" "git " "$(pkgs '--yes\n-o\ngit\n')"
+# shellcheck disable=SC2016
+check_val "pkg_list_manual: names with spaces or shell characters are dropped" "git " "$(pkgs 'bad name\ngit;reboot\n$(id)\ngit\n')"
+check_val "pkg_list_manual: a name with an uppercase letter anywhere is dropped" "git " "$(pkgs 'Git\ngIt\ngit\n')"
+check_val "pkg_list_manual: an empty list prints nothing" "" "$(pkgs '')"
+printf 'git\n' >"$FAKE_HOME/apt-mark.out"
+out=$(FAKE_APT_RC=1 PATH="$BIN:$PATH" pkg_list_manual)
+rc=$?
+check_val "pkg_list_manual: a failing apt-mark is a failure" 1 "$rc"
+check_val "pkg_list_manual: a failing apt-mark prints nothing" "" "$out"
+mkdir -p "$FAKE_HOME/nobin"
+out=$(PATH="$FAKE_HOME/nobin" pkg_list_manual)
+rc=$?
+check_val "pkg_list_manual: a missing apt-mark is a failure" 1 "$rc"
+
 # ---- add new tests ABOVE this line ----
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

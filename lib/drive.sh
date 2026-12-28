@@ -2,6 +2,9 @@
 # lib/drive.sh — checks on the drive before we copy to it, and after.
 # shellcheck shell=bash
 
+# shellcheck source=/dev/null
+source "$REPO/lib/pkg.sh"
+
 # drive_probe DIR
 # Really try to write to DIR. Permission bits can lie (read-only mounts, full disks).
 drive_probe() {
