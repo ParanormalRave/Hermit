@@ -527,6 +527,28 @@
   rc=$?
   check_val "pkg_list_manual: a missing apt-mark is a failure" 1 "$rc"
 
+  # ---- pkg_write_list: the rows that go into packages.tsv ----
+PL="$FAKE_HOME/packages.tsv"
+printf 'zsh\ngit\n' >"$FAKE_HOME/apt-mark.out"
+PATH="$BIN:$PATH" pkg_write_list apt "$PL"
+check_val "pkg_write_list: one row per package, tab-separated, sorted" "$(printf 'apt\tgit\napt\tzsh')" "$(cat "$PL")"
+printf '' >"$FAKE_HOME/apt-mark.out"
+PATH="$BIN:$PATH" pkg_write_list apt "$PL"
+rc=$?
+check_val "pkg_write_list: an empty list succeeds" 0 "$rc"
+check_val "pkg_write_list: an empty list writes an empty file" 0 "$(wc -c <"$PL" | tr -d ' ')"
+printf 'git\n' >"$FAKE_HOME/apt-mark.out"
+PL2="$FAKE_HOME/packages2.tsv"
+FAKE_APT_RC=1 PATH="$BIN:$PATH" pkg_write_list apt "$PL2"
+rc=$?
+check_val "pkg_write_list: a failing apt-mark is a failure" 1 "$rc"
+if [ -e "$PL2" ]; then fail "pkg_write_list: a failure leaves no file behind"; else pass "pkg_write_list: a failure leaves no file behind"; fi
+PL3="$FAKE_HOME/packages3.tsv"
+PATH="$BIN:$PATH" pkg_write_list dnf "$PL3"
+rc=$?
+check_val "pkg_write_list: an unsupported manager is a failure" 1 "$rc"
+if [ -e "$PL3" ]; then fail "pkg_write_list: an unsupported manager writes nothing"; else pass "pkg_write_list: an unsupported manager writes nothing"; fi
+
   # ---- add new tests ABOVE this line ----
   printf '\n%d failure(s)\n' "$fails"
   [ "$fails" -eq 0 ]

@@ -46,3 +46,22 @@ pkg_list_manual() {
   done
 }
 
+# pkg_write_list MANAGER FILE
+# Writes the manually installed packages to FILE as MANAGER<TAB>NAME rows.
+# Only apt is supported for now. On any failure FILE is not left behind.
+pkg_write_list(){
+  local manager=${1:-} file=${2:-}
+  local list name
+  [ "$manager" = "apt" ] || return 1
+  [ -n "$file" ] || return 1
+  
+  list=$(pkg_list_manual) || return 1
+  : >"$file" || return 1
+
+  while IFS= read -r name; do   
+  [ -n "$name" ] || continue 
+    printf '%s\t%s\n' "$manager" "$name" >> "$file"
+  done <<< "$list"
+  
+
+}
