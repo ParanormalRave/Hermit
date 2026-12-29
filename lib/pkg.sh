@@ -26,13 +26,14 @@ pkg_manager() {
   esac
 }
 
+# pkg_name_ok NAME
 # True if NAME looks like a Debian package name: lowercase letters, digits and
 # + . - : (the colon is for multiarch names like libc6:i386), starting with a
 # letter or digit. Anything else is refused, in particular a leading "-", which
-# apt-get would read as an option.
+# apt-get would read as an option, and a trailing "-", which means "remove".
 pkg_name_ok() {
   case "${1:-}" in
-    '' | [!a-z0-9]* | *[!a-z0-9+.:-]*) return 1 ;;
+    '' | [!a-z0-9]* | *[!a-z0-9+.:-]* | *-) return 1 ;;
   esac
   return 0
 }
@@ -118,30 +119,38 @@ pkg_read_list() {
   [ -z "$out" ] || printf '%s' "$out" | LC_ALL=C sort -u
 }
 
-# pkg_available NAME
-# True if apt on THIS machine has an installable version of NAME. Unsafe names
-# are refused before apt is ever asked.
-pkg_available() {
-  local name=${1:-} candidate
-
-  pkg_name_ok "$name" || return 1
-  candidate=$(LC_ALL=C apt-cache policy "$name" 2>/dev/null | sed -n 's/^  Candidate: //p') || return 1
-  [ -n "$candidate" ] && [ "$candidate" != "(none)" ]
-}
-
 # pkg_plan FILE
-# Prints install<TAB>NAME or missing<TAB>NAME for each safe package in FILE.
+# Prints one row per safe package in FILE, sorted by name:
+#   have<TAB>NAME      already installed here
+#   install<TAB>NAME   apt on this machine can install it
+#   missing<TAB>NAME   apt on this machine does not know it
+# Asks apt about all the names in one call: one call per name is very slow.
+# apt treats a "." as a search pattern, so only exact names from its answer count.
 pkg_plan() {
-  local file=${1:-} names name
+  local file=${1:-} names answer line name=""
+  local -a list=()
+  local -A installed=() candidate=()
 
   names=$(pkg_read_list "$file") || return 1
   [ -n "$names" ] || return 0
+  mapfile -t list <<<"$names"
 
-  while IFS= read -r name; do
-    if pkg_available "$name"; then
+  answer=$(LC_ALL=C apt-cache policy "${list[@]}" 2>/dev/null) || return 1
+  while IFS= read -r line; do
+    case "$line" in
+      '  Installed: '*) installed[${name:-?}]=${line#'  Installed: '} ;;
+      '  Candidate: '*) candidate[${name:-?}]=${line#'  Candidate: '} ;;
+      [!' ']*:) name=${line%:} ;;
+    esac
+  done <<<"$answer"
+
+  for name in "${list[@]}"; do
+    if [ "${installed[$name]:-(none)}" != "(none)" ]; then
+      printf 'have\t%s\n' "$name"
+    elif [ "${candidate[$name]:-(none)}" != "(none)" ]; then
       printf 'install\t%s\n' "$name"
     else
       printf 'missing\t%s\n' "$name"
     fi
-  done <<<"$names"
+  done
 }

@@ -594,34 +594,41 @@ check_val "pkg_read_list: it never prints the text of a bad row" 0 "$(pkg_read_l
 pkg_read_list "$FAKE_HOME/no-such-file" >/dev/null 2>&1
 check_val "pkg_read_list: a missing file is a failure" 1 "$?"
 
-# ---- pkg_available and pkg_plan: a fake apt-cache knows three packages ----
+# ---- pkg_plan: a fake apt-cache that answers for all names in one call ----
 cat >"$BIN/apt-cache" <<'EOF'
 #!/usr/bin/env bash
-printf '%s\n' "$*" >>"$HOME/apt-cache.log"
-case "$2" in
-  git) printf 'git:\n  Installed: (none)\n  Candidate: 1:2.43.0-1\n' ;;
-  zsh) printf 'zsh:\n  Installed: (none)\n  Candidate: 5.9-6\n' ;;
-  ghost) printf 'ghost:\n  Installed: (none)\n  Candidate: (none)\n' ;;
-esac
+printf 'call\n' >>"$HOME/apt-cache.log"
+[ -z "${FAKE_CACHE_RC:-}" ] || exit "$FAKE_CACHE_RC"
+shift
+for n in "$@"; do
+  case "$n" in
+    git) printf 'git:\n  Installed: (none)\n  Candidate: 1:2.43.0-1\n  Version table:\n' ;;
+    zsh) printf 'zsh:\n  Installed: (none)\n  Candidate: 5.9-6\n  Version table:\n' ;;
+    curl) printf 'curl:\n  Installed: 8.5.0-2\n  Candidate: 8.5.0-2\n  Version table:\n' ;;
+    ghost) printf 'ghost:\n  Installed: (none)\n  Candidate: (none)\n  Version table:\n' ;;
+    libc6:i386) printf 'libc6:i386:\n  Installed: (none)\n  Candidate: 2.39-0\n  Version table:\n' ;;
+    g.t) printf 'gxt:\n  Installed: (none)\n  Candidate: 9.9\n  Version table:\n' ;;
+  esac
+done
 EOF
 chmod +x "$BIN/apt-cache"
-avail() { PATH="$BIN:$PATH" pkg_available "$1"; echo $?; }
-check_val "pkg_available: a package with a candidate is available" 0 "$(avail git)"
-check_val "pkg_available: a candidate of (none) is not available" 1 "$(avail ghost)"
-check_val "pkg_available: an unknown package is not available" 1 "$(avail nosuchpkg)"
+plan_rows() { printf '%b' "$1" >"$PT"; PATH="$BIN:$PATH" pkg_plan "$PT" 2>/dev/null | tr '\t\n' ': '; }
+check_val "pkg_plan: have, install or missing, sorted by name" "have:curl missing:ghost install:git install:zsh " "$(plan_rows 'apt\tzsh\napt\tghost\napt\tgit\napt\tcurl\n')"
+check_val "pkg_plan: a package apt says nothing about is missing" "install:git missing:nosuchpkg " "$(plan_rows 'apt\tnosuchpkg\napt\tgit\n')"
+check_val "pkg_plan: a multiarch name works" "install:libc6:i386 " "$(plan_rows 'apt\tlibc6:i386\n')"
+check_val "pkg_plan: a dot is not a search pattern" "missing:g.t " "$(plan_rows 'apt\tg.t\n')"
+check_val "pkg_plan: an unsafe row never reaches the plan" "install:git " "$(plan_rows 'apt\t--yes\napt\tgit\n')"
+check_val "pkg_plan: an empty file gives an empty plan" "" "$(plan_rows '')"
 : >"$FAKE_HOME/apt-cache.log"
-check_val "pkg_available: an unsafe name is refused" 1 "$(avail '--yes')"
-check_val "pkg_available: apt-cache is never asked about an unsafe name" 0 "$(wc -c <"$FAKE_HOME/apt-cache.log" | tr -d ' ')"
-check_val "pkg_available: a missing apt-cache is not available" 1 "$(PATH="$FAKE_HOME/nobin" pkg_available git; echo $?)"
-printf 'apt\tzsh\napt\tghost\napt\tgit\napt\t--yes\n' >"$PT"
-plan_rows() { PATH="$BIN:$PATH" pkg_plan "$PT" 2>/dev/null | tr '\t\n' ': '; }
-check_val "pkg_plan: install or missing for each safe package, sorted" "missing:ghost install:git install:zsh " "$(plan_rows)"
-check_val "pkg_plan: an unsafe row never reaches the plan" 0 "$(plan_rows | grep -c yes)"
-printf '' >"$PT"
-check_val "pkg_plan: an empty file gives an empty plan" "" "$(plan_rows)"
-PATH="$BIN:$PATH" pkg_plan "$FAKE_HOME/no-such-file" >/dev/null 2>&1
+plan_rows 'apt\tzsh\napt\tgit\napt\tcurl\n' >/dev/null
+check_val "pkg_plan: apt is asked once, not once per package" 1 "$(grep -c call "$FAKE_HOME/apt-cache.log")"
+printf 'apt\tgit\n' >"$PT"
+FAKE_CACHE_RC=1 PATH="$BIN:$PATH" pkg_plan "$PT" >/dev/null 2>&1
+check_val "pkg_plan: a failing apt-cache is a failure" 1 "$?"
+pkg_plan "$FAKE_HOME/no-such-file" >/dev/null 2>&1
 check_val "pkg_plan: a missing file is a failure" 1 "$?"
-
+if pkg_name_ok 'git-'; then fail "pkg_name_ok: a trailing dash (apt reads it as remove) is refused"; else pass "pkg_name_ok: a trailing dash (apt reads it as remove) is refused"; fi
+if pkg_name_ok 'g++'; then pass "pkg_name_ok: g++ is a fine name"; else fail "pkg_name_ok: g++ is a fine name"; fi
 
 PL4="$FAKE_HOME/packages4.tsv"
 ln -s /dev/full "$PL4"
