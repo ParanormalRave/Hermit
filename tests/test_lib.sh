@@ -549,6 +549,27 @@ rc=$?
 check_val "pkg_write_list: an unsupported manager is a failure" 1 "$rc"
 if [ -e "$PL3" ]; then fail "pkg_write_list: an unsupported manager writes nothing"; else pass "pkg_write_list: an unsupported manager writes nothing"; fi
 
+# ---- pkg_os_field: one value out of os-release ----
+osf() { printf '%b' "$2" >"$OSR"; pkg_os_field "$1" "$OSR"; }
+check_val "pkg_os_field: ID" ubuntu "$(osf ID 'ID=ubuntu\nVERSION_ID="24.04"\n')"
+check_val "pkg_os_field: a quoted VERSION_ID loses its quotes" 24.04 "$(osf VERSION_ID 'ID=ubuntu\nVERSION_ID="24.04"\n')"
+check_val "pkg_os_field: a missing key prints nothing" "" "$(osf VERSION_ID 'ID=ubuntu\n')"
+check_val "pkg_os_field: the key must match exactly" "" "$(osf ID 'XID=foo\nID_LIKE=debian\n')"
+check_val "pkg_os_field: a value with a space is dropped" "" "$(osf ID 'ID=my os\n')"
+check_val "pkg_os_field: a value with shell characters is dropped" "" "$(osf ID 'ID=a;b\n')"
+check_val "pkg_os_field: a missing file prints nothing" "" "$(pkg_os_field ID "$FAKE_HOME/no-such-file")"
+check_val "pkg_os_field: no newline at the end of the file" debian "$(osf ID 'ID=debian')"
+
+# ---- meta_write: the source OS lines ----
+META2="$FAKE_HOME/meta2.env"
+meta_write "$META2" "0.2.0-test" "tester" "/home/tester" "ubuntu" "24.04" 2>/dev/null
+check_val "meta_write records the source OS id" 1 "$(grep -cx 'SOURCE_OS_ID=ubuntu' "$META2")"
+check_val "meta_write records the source OS version" 1 "$(grep -cx 'SOURCE_OS_VERSION=24.04' "$META2")"
+meta_write "$META2" "x" "tester" "/h" 2>/dev/null
+check_val "meta_write leaves the OS lines out when none is given" 0 "$(grep -c 'SOURCE_OS' "$META2")"
+if meta_write "$META2" "x" "u" "/h" $'bad\nos' "1" 2>/dev/null; then fail "meta_write rejects a newline in the OS id"; else pass "meta_write rejects a newline in the OS id"; fi
+
+
   # ---- add new tests ABOVE this line ----
   printf '\n%d failure(s)\n' "$fails"
   [ "$fails" -eq 0 ]

@@ -62,6 +62,28 @@ pkg_write_list(){
   [ -n "$name" ] || continue 
     printf '%s\t%s\n' "$manager" "$name" >> "$file"
   done <<< "$list"
-  
+}
 
+# pkg_os_field KEY [OS_RELEASE_FILE]
+# Prints the value of KEY (for example ID or VERSION_ID) from os-release, or
+# nothing if it is missing or looks odd. Reads the file as plain data, never
+# runs it. Only letters, digits . _ - are accepted in the value.
+pkg_os_field(){
+  local want=${1:-} file=${2:-/etc/os-release}
+  local key value
+  [ -n "$want" ] || return 1
+  [ -r "$file" ] || return 0 
+
+  while IFS='=' read -r key value || [ -n "$key" ]; do
+  if [ "$key" = "$want" ];then
+    value=${value#[\"\']}
+    value=${value%[\"\']} 
+    case "$value" in
+       *[!A-Za-z0-9._-]* ) value="" ;;
+      esac
+      printf '%s\n' "$value"
+      return 0
+    fi
+  done <"$file"
+  return 0
 }
