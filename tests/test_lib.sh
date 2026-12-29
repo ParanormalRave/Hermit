@@ -570,6 +570,66 @@ check_val "meta_write leaves the OS lines out when none is given" 0 "$(grep -c '
 if meta_write "$META2" "x" "u" "/h" $'bad\nos' "1" 2>/dev/null; then fail "meta_write rejects a newline in the OS id"; else pass "meta_write rejects a newline in the OS id"; fi
 
 
+# ---- pkg_read_list: reading packages.tsv back from a drive we do not trust ----
+PT="$FAKE_HOME/in.tsv"
+rl() { printf '%b' "$1" >"$PT"; pkg_read_list "$PT" 2>/dev/null | tr '\n' ' '; }
+check_val "pkg_read_list: names come back sorted and unique" "git zsh " "$(rl 'apt\tzsh\napt\tgit\napt\tgit\n')"
+check_val "pkg_read_list: a row for another manager is skipped" "git " "$(rl 'apt\tgit\ndnf\tvim\n')"
+check_val "pkg_read_list: a name that looks like an option is skipped" "git " "$(rl 'apt\t--yes\napt\t-o\napt\tgit\n')"
+# shellcheck disable=SC2016
+check_val "pkg_read_list: names with spaces or shell characters are skipped" "git " "$(rl 'apt\tbad name\napt\tgit;reboot\napt\t$(id)\napt\tgit\n')"
+check_val "pkg_read_list: an uppercase name is skipped" "git " "$(rl 'apt\tGit\napt\tgit\n')"
+check_val "pkg_read_list: a row with an extra field is skipped" "git " "$(rl 'apt\tgit\textra\napt\tgit\n')"
+check_val "pkg_read_list: a row with an empty name is skipped" "git " "$(rl 'apt\t\napt\t\tvim\napt\tgit\n')"
+check_val "pkg_read_list: a row with no tab is skipped" "git " "$(rl 'aptvim\napt\tgit\n')"
+check_val "pkg_read_list: blank lines are ignored" "git " "$(rl '\n\napt\tgit\n\n')"
+check_val "pkg_read_list: no newline at the end of the file" "git " "$(rl 'apt\tgit')"
+check_val "pkg_read_list: an empty file prints nothing" "" "$(rl '')"
+printf 'apt\tgit\ndnf\tvim\napt\t--yes\napt\ta\tb\n' >"$PT"
+check_val "pkg_read_list: it reports how many rows it skipped" 1 "$(pkg_read_list "$PT" 2>&1 >/dev/null | grep -c 'skipped 3 ')"
+printf 'apt\tgit\n' >"$PT"
+check_val "pkg_read_list: a clean file prints no warning" "" "$(pkg_read_list "$PT" 2>&1 >/dev/null)"
+printf 'apt\t\033[31mevil\n' >"$PT"
+check_val "pkg_read_list: it never prints the text of a bad row" 0 "$(pkg_read_list "$PT" 2>&1 | grep -c 'evil')"
+pkg_read_list "$FAKE_HOME/no-such-file" >/dev/null 2>&1
+check_val "pkg_read_list: a missing file is a failure" 1 "$?"
+
+# ---- pkg_available and pkg_plan: a fake apt-cache knows three packages ----
+cat >"$BIN/apt-cache" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$HOME/apt-cache.log"
+case "$2" in
+  git) printf 'git:\n  Installed: (none)\n  Candidate: 1:2.43.0-1\n' ;;
+  zsh) printf 'zsh:\n  Installed: (none)\n  Candidate: 5.9-6\n' ;;
+  ghost) printf 'ghost:\n  Installed: (none)\n  Candidate: (none)\n' ;;
+esac
+EOF
+chmod +x "$BIN/apt-cache"
+avail() { PATH="$BIN:$PATH" pkg_available "$1"; echo $?; }
+check_val "pkg_available: a package with a candidate is available" 0 "$(avail git)"
+check_val "pkg_available: a candidate of (none) is not available" 1 "$(avail ghost)"
+check_val "pkg_available: an unknown package is not available" 1 "$(avail nosuchpkg)"
+: >"$FAKE_HOME/apt-cache.log"
+check_val "pkg_available: an unsafe name is refused" 1 "$(avail '--yes')"
+check_val "pkg_available: apt-cache is never asked about an unsafe name" 0 "$(wc -c <"$FAKE_HOME/apt-cache.log" | tr -d ' ')"
+check_val "pkg_available: a missing apt-cache is not available" 1 "$(PATH="$FAKE_HOME/nobin" pkg_available git; echo $?)"
+printf 'apt\tzsh\napt\tghost\napt\tgit\napt\t--yes\n' >"$PT"
+plan_rows() { PATH="$BIN:$PATH" pkg_plan "$PT" 2>/dev/null | tr '\t\n' ': '; }
+check_val "pkg_plan: install or missing for each safe package, sorted" "missing:ghost install:git install:zsh " "$(plan_rows)"
+check_val "pkg_plan: an unsafe row never reaches the plan" 0 "$(plan_rows | grep -c yes)"
+printf '' >"$PT"
+check_val "pkg_plan: an empty file gives an empty plan" "" "$(plan_rows)"
+PATH="$BIN:$PATH" pkg_plan "$FAKE_HOME/no-such-file" >/dev/null 2>&1
+check_val "pkg_plan: a missing file is a failure" 1 "$?"
+
+
+PL4="$FAKE_HOME/packages4.tsv"
+ln -s /dev/full "$PL4"
+PATH="$BIN:$PATH" pkg_write_list apt "$PL4" 2>/dev/null
+check_val "pkg_write_list: a full drive is a failure" 1 "$?"
+if [ -L "$PL4" ]; then fail "pkg_write_list: a full drive leaves no half-written file"; else pass "pkg_write_list: a full drive leaves no half-written file"; fi
+
+
   # ---- add new tests ABOVE this line ----
   printf '\n%d failure(s)\n' "$fails"
   [ "$fails" -eq 0 ]
