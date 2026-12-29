@@ -173,6 +173,72 @@ else
 fi
 chmod 755 "$RO"
 
+# ---- packages on restore: fake apt-cache, apt-get and sudo ----------------
+# The fake apt-get only writes its arguments to a log. Nothing is installed.
+export APT_LOG="$WORK/apt-get.log"
+cat >"$FBIN/apt-cache" <<'EOF'
+#!/usr/bin/env bash
+shift
+for n in "$@"; do
+  case "$n" in
+    git) printf 'git:\n  Installed: (none)\n  Candidate: 1:2.43.0-1\n' ;;
+    zsh) [ -n "${NO_ZSH:-}" ] || printf 'zsh:\n  Installed: (none)\n  Candidate: 5.9-6\n' ;;
+  esac
+done
+EOF
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>"$APT_LOG"\nexit "${FAKE_GET_RC:-0}"\n' >"$FBIN/apt-get"
+printf '#!/usr/bin/env bash\nexec "$@"\n' >"$FBIN/sudo"
+chmod +x "$FBIN/apt-cache" "$FBIN/apt-get" "$FBIN/sudo"
+apt_calls() { if [ -e "$APT_LOG" ]; then cat "$APT_LOG"; fi; }
+
+run "$DST" "" restore "$DRIVE" --dry-run
+check_rc "dry run with packages exits 0" "$RC" 0
+if contains "would install 2 package(s)"; then pass "dry run lists the packages"; else fail "dry run lists the packages"; fi
+if contains "apt-get install --no-remove -- git zsh"; then pass "dry run shows the exact command"; else fail "dry run shows the exact command"; fi
+run "$DST" "y
+" restore "$DRIVE" --dry-run --install-packages
+check "dry run wins over --install-packages" test -z "$(apt_calls)"
+
+run "$DST" "y
+" restore "$DRIVE"
+check_rc "a plain restore exits 0" "$RC" 0
+check "a plain restore never installs" test -z "$(apt_calls)"
+if contains "--install-packages"; then pass "a plain restore says how to install"; else fail "a plain restore says how to install"; fi
+
+run "$DST" "n
+" restore "$DRIVE" --install-packages
+check_rc "answering no to the install exits 0" "$RC" 0
+check "answering no installs nothing" test -z "$(apt_calls)"
+run "$DST" "" restore "$DRIVE" --install-packages
+check "no answer at all installs nothing" test -z "$(apt_calls)"
+
+run "$DST" "y
+" restore "$DRIVE" --install-packages
+check_rc "answering yes installs and exits 0" "$RC" 0
+check "apt-get got exactly the planned command" test "$(apt_calls)" = "install --no-remove -- git zsh"
+
+NO_ZSH=1 run "$DST" "y
+" restore "$DRIVE" --install-packages
+check_rc "a package this machine does not have exits 6" "$RC" 6
+check "the available packages are still installed" test "$(apt_calls | tail -n 1)" = "install --no-remove -- git"
+if contains "not available on this machine: zsh"; then pass "it names the missing package"; else fail "it names the missing package"; fi
+FAKE_GET_RC=100 run "$DST" "y
+" restore "$DRIVE" --install-packages
+check_rc "a failing apt-get exits 6" "$RC" 6
+
+DST3="$WORK/dst_home3"
+mkdir -p "$DST3"
+HERMIT_OS_RELEASE="$WORK/os-release-fedora" run "$DST3" "y
+" restore "$DRIVE" --install-packages
+check_rc "--install-packages without apt exits 7" "$RC" 7
+check "and it stops before touching any file" test -z "$(ls -A "$DST3")"
+HERMIT_OS_RELEASE="$WORK/os-release-fedora" run "$DST3" "" restore "$DRIVE"
+check_rc "a plain restore without apt still works" "$RC" 0
+run "$DST" "y
+" restore "$D_FED" --install-packages
+check_rc "--install-packages with no saved list exits 5" "$RC" 5
+
 # ---- the overwrite prompt (last: it moves the backup) ---------------------
 run "$SRC" "n
 " backup "$DRIVE"

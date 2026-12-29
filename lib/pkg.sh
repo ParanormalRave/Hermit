@@ -154,3 +154,78 @@ pkg_plan() {
     fi
   done
 }
+
+# pkg_restore BACKUP MODE
+# Deals with the package list of a backup. MODE is one of:
+#   dry-run   print the plan and the exact command, change nothing
+#   report    say what could be installed, change nothing
+#   install   show the command, ask, then run it
+# Returns EX_PARTIAL if something was not available or apt-get failed.
+pkg_restore() {
+  local backup=${1:-} mode=${2:-report}
+  local plan action name old_id old_version answer=""
+  local n_have=0
+  local -a to_install=() missing=() cmd=()
+
+  plan=$(pkg_plan "$backup/packages.tsv") || {
+    warn "could not work out the package plan (is apt-cache working?)"
+    return "$EX_PARTIAL"
+  }
+  while IFS=$'\t' read -r action name; do
+    case "$action" in
+      have) n_have=$((n_have + 1)) ;;
+      install) to_install+=("$name") ;;
+      missing) missing+=("$name") ;;
+    esac
+  done <<<"$plan"
+
+  # --no-remove: apt stops instead of removing something you already have.
+  cmd=(apt-get install --no-remove --)
+  [ "$(id -u)" -eq 0 ] || cmd=(sudo "${cmd[@]}")
+
+  old_id=$(pkg_os_field SOURCE_OS_ID "$backup/meta.env")
+  old_version=$(pkg_os_field SOURCE_OS_VERSION "$backup/meta.env")
+  [ -z "$old_id" ] || info "the package list comes from: $old_id $old_version"
+
+  if [ "$mode" = dry-run ]; then
+    [ "${#to_install[@]}" -eq 0 ] || printf 'install      %s\n' "${to_install[@]}"
+    [ "${#missing[@]}" -eq 0 ] || printf 'missing      %s\n' "${missing[@]}"
+    printf 'dry run: would install %d package(s), %d already here, %d not available\n' \
+      "${#to_install[@]}" "$n_have" "${#missing[@]}"
+    [ "${#to_install[@]}" -eq 0 ] ||
+      printf 'command: %s\n' "${cmd[*]} ${to_install[*]}"
+    return 0
+  fi
+
+  info "packages: ${#to_install[@]} to install, $n_have already here, ${#missing[@]} not available"
+  if [ "$mode" != install ]; then
+    [ "${#to_install[@]}" -eq 0 ] ||
+      info "to install them, run restore again with --install-packages"
+    return 0
+  fi
+
+  if [ "${#missing[@]}" -gt 0 ]; then
+    warn "not available on this machine: ${missing[*]}"
+    warn "if that looks wrong, run 'sudo apt-get update' and try again"
+  fi
+
+  if [ "${#to_install[@]}" -gt 0 ]; then
+    printf '[hermit] about to run:\n  %s\n' "${cmd[*]} ${to_install[*]}" >&2
+    printf '[hermit] Install these %d package(s)? [y/N] ' "${#to_install[@]}" >&2
+    read -r answer || answer=n
+    case "$answer" in
+      y | Y | yes | YES) ;;
+      *)
+        info "no packages were installed"
+        return 0
+        ;;
+    esac
+    if ! "${cmd[@]}" "${to_install[@]}"; then
+      warn "apt-get did not finish, see its message above"
+      return "$EX_PARTIAL"
+    fi
+    ok "installed ${#to_install[@]} package(s)"
+  fi
+
+  [ "${#missing[@]}" -eq 0 ] || return "$EX_PARTIAL"
+}
