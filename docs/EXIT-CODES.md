@@ -9,9 +9,9 @@ Every Hermit command ends with an exit code. `0` means everything worked. Any ot
 | 2 | USAGE | The command line is wrong: missing drive path, unknown command or option. | Run `hermit --help`. |
 | 3 | DRIVE | The drive is missing, is not a folder, cannot be written to (read-only, full or no permission), or went away while copying. | Check the drive is plugged in and mounted, and that you can write to it. |
 | 4 | SPACE | Not enough free space. Hermit needs the size of your files plus a 5% margin. | Free some space, or use a bigger drive. |
-| 5 | BACKUP | There is no valid Hermit backup on that drive: the `hermit-backup` folder, its manifest or its `files` folder is missing, or the manifest is unreadable. | Check you pointed at the right drive. |
-| 6 | PARTIAL | Hermit finished, but some items could not be copied or were refused. The rest was done. | Read the warnings above the last line. |
-| 7 | DEPENDENCY | A tool Hermit needs is not installed (currently: `rsync`). | Install it, for example `sudo apt install rsync`. |
+| 5 | BACKUP | There is no valid Hermit backup on that drive: the `hermit-backup` folder, its manifest or its `files` folder is missing, or the manifest is unreadable. Also: you used `--install-packages` but the backup has no package list. | Check you pointed at the right drive. |
+| 6 | PARTIAL | Hermit finished, but some items could not be copied, were refused, or some packages were not available or could not be installed. The rest was done. | Read the warnings above the last line. |
+| 7 | DEPENDENCY | A tool Hermit needs is not installed: `rsync`, or apt when you use `--install-packages`. | Install it, for example `sudo apt install rsync`. |
 
 ## Reading the exit code
 

@@ -2,7 +2,7 @@
 
 ## Does Hermit back up my installed programs and settings?
 
-Not yet. Version 0.1 saves files only: Documents, Downloads, Desktop, Pictures, Videos and Music. A software list and app settings are planned for later versions.
+Programs: yes, on Debian and Ubuntu. Hermit saves the list of apt packages and can reinstall them with `--install-packages`. Settings: not yet, they are planned for a later version.
 
 ## Do I need Hermit on the new machine?
 

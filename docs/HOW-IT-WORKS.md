@@ -47,13 +47,26 @@ Restore reads this list to decide what to do. Names containing a tab or newline 
 `meta.env` is a few `KEY=value` lines:
 
 ```
-HERMIT_VERSION=0.1.0
+HERMIT_VERSION=0.2.0
 BACKUP_DATE=2026-11-26T15:04:05Z
 SOURCE_USER=rave
 SOURCE_HOME=/home/rave
+SOURCE_OS_ID=ubuntu
+SOURCE_OS_VERSION=24.04
 ```
 
 The date is UTC in ISO 8601. Hermit reads this file as plain text. It never runs it as a script.
+
+## packages.tsv
+
+Written on apt systems only. One package per line, `apt`, a tab, then the name:
+
+```
+apt	git
+apt	zsh
+```
+
+It is the output of `apt-mark showmanual`. Dependencies are not listed, because apt brings them back by itself.
 
 ## What `backup` does, in order
 
@@ -62,7 +75,7 @@ The date is UTC in ISO 8601. Hermit reads this file as plain text. It never runs
 3. If a backup is already there, ask what to do.
 4. Copy the folders with `rsync` (no symlinks, keeping times and permissions).
 5. Build the manifest from what is now on the drive, so it describes the backup exactly.
-6. Write `meta.env`, then print a summary.
+6. Write `meta.env`, and `packages.tsv` on an apt system, then print a summary.
 
 ## What `restore` does, in order
 
@@ -72,6 +85,7 @@ The date is UTC in ISO 8601. Hermit reads this file as plain text. It never runs
 4. **Apply**: carry out the plan. Create missing folders, copy missing files.
 5. Set the permissions of the folders it created, last, deepest first, so a read-only folder cannot block its own files.
 6. Print a summary.
+7. If there is a package list and this is an apt system: say what could be installed. With `--install-packages`, show the command, ask, and run it.
 
 The dry run and the real restore use the same plan code, so the dry run cannot promise something the real run does differently.
 
@@ -82,7 +96,8 @@ The dry run and the real restore use the same plan code, so the dry run cannot p
 - Restore never overwrites and never deletes.
 - Before writing, restore resolves every symlink on the path and refuses if the real location is outside your home folder.
 - Every path from the manifest is validated: no absolute paths, no `..`, no empty parts, no tabs or newlines.
-- Hermit uses no `sudo`.
+- Hermit uses `sudo` in one case only: `--install-packages`, to run the `apt-get install` command it has just shown you, after you answer `y`.
+- The package list on the drive is checked again before use. Names that apt could read as an option, a removal or a pattern are refused or matched exactly.
 
 ## Testing
 
@@ -96,9 +111,10 @@ bash tests/test_lib.sh
 bash tests/test_v01.sh
 ```
 
-## Known limits in v0.1
+## Known limits in v0.2
 
-- Only the six standard folders. Software lists and app settings are planned, not built.
+- Only the six standard folders, plus the apt package list. App settings are planned, not built.
+- Packages: apt only. No Snap, Flatpak, PPAs or exact versions.
 - No symlinks, and no names with tabs or newlines.
 - No compression, no encryption, and not incremental: each backup is a fresh full copy.
 - Drives formatted FAT, exFAT or NTFS lose Linux permissions. Hermit warns about it but does not yet work around it.

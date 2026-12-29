@@ -10,7 +10,7 @@
 
 **Same you, new shell.** Hermit backs up your files, software list, and app settings to a drive, then moves everything back into the right places on a brand-new machine with one command.
 
-> **Status: v0.1, files only.** Hermit backs up and restores your Documents, Downloads, Desktop, Pictures, Videos and Music, with a manifest and a dry-run. Software lists and app settings are planned, not built yet. See the [roadmap](#roadmap).
+> **Status: v0.2, files and apt packages.** Hermit backs up and restores your Documents, Downloads, Desktop, Pictures, Videos and Music. On Debian and Ubuntu it also saves the list of packages you installed and can reinstall them. App settings are planned, not built yet. See the [roadmap](#roadmap).
 
 ---
 
@@ -26,6 +26,7 @@ Plug in your drive, run one command, and Hermit puts everything back where it be
 hermit backup /media/mydrive
 hermit restore /media/mydrive --dry-run   # see what would happen first
 hermit restore /media/mydrive
+hermit restore /media/mydrive --install-packages   # files, then your apt packages (asks first)
 ```
 
 ## Install
@@ -62,10 +63,10 @@ hermit --version
 
 Hermit is built around a **manifest**, a file that records what was saved and where each thing belongs.
 
-1. **Backup** checks the drive (it can really be written to, and has enough free space), copies your standard folders to it, and writes a manifest. In later versions it will also capture installed packages and app configs.
-2. **Restore** reads the manifest, plans what to do, and puts the files back into the home folder of whoever runs it, so a new username is fine. It never overwrites a file that already exists. In later versions it will also reinstall your software from the saved list.
+1. **Backup** checks the drive (it can really be written to, and has enough free space), copies your standard folders to it, and writes a manifest. On an apt system it also saves the list of packages you installed. App configs come in a later version.
+2. **Restore** reads the manifest, plans what to do, and puts the files back into the home folder of whoever runs it, so a new username is fine. It never overwrites a file that already exists. With `--install-packages` it also reinstalls your software from the saved list, after showing you the command and asking.
 
-Hermit does **not** copy installed programs (planned for a later version). Programs are scattered across the system and can't be moved by copying folders. Instead it will save the *list* of what you had installed and reinstall it on the new machine.
+Hermit does **not** copy installed programs. Programs are scattered across the system and can't be moved by copying folders. Instead it saves the *list* of what you had installed and reinstalls it on the new machine.
 
 More detail: [How it works](docs/HOW-IT-WORKS.md).
 
@@ -76,7 +77,7 @@ More detail: [How it works](docs/HOW-IT-WORKS.md).
 - [x] Summary of what was restored, skipped, or failed, with clear exit codes
 - [x] Safety checks: real write test, free-space check, warning for drives that lose permissions
 - [x] Restore never overwrites and never writes outside your home folder
-- [ ] Package list capture and reinstall (apt first)
+- [x] Package list capture and reinstall (apt)
 - [ ] App settings and dotfiles (`~/.config`, `~/.local/share`)
 - [ ] Username and path remapping inside config files (plain files already work, since paths are saved relative to your home)
 - [ ] Optional encryption for sensitive files (SSH keys, `.env`, tokens)
@@ -93,7 +94,7 @@ More detail: [How it works](docs/HOW-IT-WORKS.md).
 ## Roadmap
 
 - [x] **v0.1:** Files + manifest (backup and restore, dry-run)
-- [ ] **v0.2:** Package list capture and reinstall (apt)
+- [x] **v0.2:** Package list capture and reinstall (apt)
 - [ ] **v0.3:** App configs and dotfiles
 - [ ] **v0.4:** Username/path remapping
 - [ ] **v0.5:** Encryption and safety checks
@@ -110,12 +111,13 @@ hermit/
 │   ├── paths.sh        # path validation and mapping
 │   ├── manifest.sh     # build and read the manifest, write meta.env
 │   ├── restore.sh      # restore plan, dry run, apply
-│   └── drive.sh        # drive checks: write test, free space, filesystem
+│   ├── drive.sh        # drive checks: write test, free space, filesystem
+│   └── pkg.sh          # package lists: capture, plan, install
 ├── tests/
 │   ├── test_lib.sh     # unit tests
-│   └── test_v01.sh     # end-to-end backup and restore test
 │   ├── test_v01.sh     # end-to-end backup and restore test
-│   └── test_install.sh # installer test
+│   ├── test_install.sh # installer test
+│   └── test_real_apt.sh # real apt, for throwaway machines only
 ├── docs/               # usage, how it works, exit codes, FAQ
 ├── assets/             # logo and art
 └── .github/workflows/  # CI
@@ -146,7 +148,7 @@ bash tests/test_v01.sh     # a full backup and restore, checked end to end
 bash tests/test_install.sh # the installer, in a fake home
 ```
 
-GitHub Actions runs ShellCheck and both test files on Ubuntu for every push.
+GitHub Actions runs ShellCheck and all the tests on Ubuntu for every pull request, including one that installs a small package with the real apt.
 
 ## Getting help
 
