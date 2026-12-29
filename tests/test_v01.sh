@@ -44,11 +44,22 @@ run() {
   RC=$?
 }
 
+# check_rc NAME ACTUAL WANTED   passes when the exit code is the one we wanted
 check_rc() {
-  if [ "$RC" -eq "$2" ]; then pass "$1"; else fail "$1 (exit $RC, wanted $2)"; fi
+  if [ "$2" -eq "$3" ]; then pass "$1"; else fail "$1 (exit $2, wanted $3)"; fi
 }
 
 contains() { printf '%s' "$OUT" | grep -qF -- "$1"; }
+
+# ---- a fake apt world: fake apt-mark on PATH, fake os-release files ---------
+FBIN="$WORK/fakebin"
+mkdir -p "$FBIN"
+printf '#!/usr/bin/env bash\nprintf "git\\nzsh\\n"\n' >"$FBIN/apt-mark"
+chmod +x "$FBIN/apt-mark"
+printf 'ID=ubuntu\nVERSION_ID="24.04"\nID_LIKE=debian\n' >"$WORK/os-release-ubuntu"
+printf 'ID=fedora\nVERSION_ID=41\n' >"$WORK/os-release-fedora"
+export PATH="$FBIN:$PATH"
+export HERMIT_OS_RELEASE="$WORK/os-release-ubuntu"
 
 # ---- the fake world -------------------------------------------------------
 SRC="$WORK/src_home"
@@ -80,6 +91,29 @@ if contains "not a regular file"; then pass "backup reports the symlink it skipp
 check "the drive holds a copy of the spaced filename" test -f "$BK/files/Documents/my notes.txt"
 check "the drive copy contains no symlinks" test -z "$(find "$BK/files" -type l)"
 check "backup left no probe file behind" test -z "$(find "$DRIVE" -name '.hermit-probe.*')"
+
+# ---- the package list --------------------------------------------------------
+check "backup wrote packages.tsv: one apt row per package" test "$(cat "$BK/packages.tsv")" = "$(printf 'apt\tgit\napt\tzsh')"
+check "meta.env records the source OS id" grep -qx 'SOURCE_OS_ID=ubuntu' "$BK/meta.env"
+check "meta.env records the source OS version" grep -qx 'SOURCE_OS_VERSION=24.04' "$BK/meta.env"
+
+D_FED="$WORK/drive_fedora"
+mkdir -p "$D_FED"
+HERMIT_OS_RELEASE="$WORK/os-release-fedora" run "$SRC" "" backup "$D_FED"
+check_rc "backup on a non-apt machine still exits 0" "$RC" 0
+check "a non-apt machine gets no packages.tsv" test ! -e "$D_FED/hermit-backup/packages.tsv"
+check "a non-apt machine still records its OS" grep -qx 'SOURCE_OS_ID=fedora' "$D_FED/hermit-backup/meta.env"
+
+D_BAD="$WORK/drive_badapt"
+BADBIN="$WORK/badbin"
+mkdir -p "$D_BAD" "$BADBIN"
+printf '#!/usr/bin/env bash\nexit 1\n' >"$BADBIN/apt-mark"
+chmod +x "$BADBIN/apt-mark"
+PATH="$BADBIN:$PATH" run "$SRC" "" backup "$D_BAD"
+check_rc "a broken apt-mark does not fail the backup" "$RC" 0
+check "a broken apt-mark still saves the files" test -f "$D_BAD/hermit-backup/manifest.tsv"
+check "a broken apt-mark leaves no packages.tsv" test ! -e "$D_BAD/hermit-backup/packages.tsv"
+if contains "package list"; then pass "it says the package list could not be saved"; else fail "it says the package list could not be saved"; fi
 
 # ---- dry run changes nothing ---------------------------------------------
 run "$DST" "" restore "$DRIVE" --dry-run

@@ -7,7 +7,7 @@ BACKUP_DIRS=(Documents Downloads Desktop Pictures Videos Music)
 
 HERMIT_SCRIPT="$(readlink -f "${BASH_SOURCE[0]}")"
 HERMIT_DIR="$(dirname "$HERMIT_SCRIPT")"
-for lib in common paths manifest restore drive; do
+for lib in common paths manifest restore drive pkg; do
   if [ ! -r "$HERMIT_DIR/lib/$lib.sh" ]; then
     echo "hermit: missing library: $HERMIT_DIR/lib/$lib.sh" >&2
     exit 1
@@ -134,8 +134,20 @@ cmd_backup() {
   manifest_build "$files_dir" "$dest/manifest.tsv" ||
     error "could not write manifest"
 
-  meta_write "$dest/meta.env" "$HERMIT_VERSION" "$(id -un)" "$HOME" ||
+  local osr=${HERMIT_OS_RELEASE:-/etc/os-release}
+  local manager
+  manager=$(pkg_manager "$osr")
+
+  meta_write "$dest/meta.env" "$HERMIT_VERSION" "$(id -un)" "$HOME" \
+    "$(pkg_os_field ID "$osr")" "$(pkg_os_field VERSION_ID "$osr")" ||
     error "could not write meta.env"
+
+  if [ "$manager" = apt ]; then
+    pkg_write_list apt "$dest/packages.tsv" ||
+      warn "could not read the package list; your files are saved without it"
+  else
+    info "package list skipped: this is not an apt system"
+  fi
 
   local type size
   local file_count=0 total_bytes=0 human
