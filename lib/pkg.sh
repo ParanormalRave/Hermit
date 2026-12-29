@@ -1,12 +1,37 @@
 #!/usr/bin/env bash
-# pkg_name_ok NAME
+# lib/pkg.sh — package lists: detect the package manager, capture, check, install.
 # True if NAME looks like a Debian package name: lowercase letters, digits and
 # + . - : (the colon is for multiarch names like libc6:i386), starting with a
 # letter or digit. Anything else is refused, in particular a leading "-", which
 # apt-get would read as an option.
+
+pkg_manager() {
+  local file=${1:-/etc/os-release}
+  local key value id="" like=""
+
+  if [ ! -r "$file" ]; then
+    printf 'unknown\n'
+    return 0
+  fi
+
+  while IFS='=' read -r key value || [ -n "$key" ]; do
+    value=${value#[\"\']}
+    value=${value%[\"\']}
+    case "$key" in
+      ID) id=$value ;;
+      ID_LIKE) like=$value ;;
+    esac
+  done <"$file"
+
+  case " $id $like " in
+    *" debian "* | *" ubuntu "* ) printf 'apt\n' ;;
+    *) printf 'unknown\n' ;;
+  esac
+}
+
 pkg_name_ok() {
   case "${1:-}" in
-    '' | [!a-z]* | *[!a-z0-9+.:-]*) return 1 ;;
+    '' | [!a-z0-9]* | *[!a-z0-9+.:-]*) return 1 ;;
   esac
   return 0
 }
@@ -14,7 +39,7 @@ pkg_name_ok() {
 pkg_list_manual() {
   local raw name
   raw=$(apt-mark showmanual 2>/dev/null) || return 1
-  printf '%s\n' "$raw" | LC_ALL=C sort -s | while IFS= read -r name; do
+  printf '%s\n' "$raw" | LC_ALL=C sort -su | while IFS= read -r name; do
     if pkg_name_ok "$name"; then
       printf '%s\n' "$name"
     fi
