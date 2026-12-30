@@ -100,6 +100,8 @@ More detail: [How it works](docs/HOW-IT-WORKS.md).
 - [ ] **v0.5:** Encryption and safety checks
 - [ ] **v1.0:** Stable release with docs and tests
 
+More detail, and ideas for later: [ROADMAP.md](ROADMAP.md).
+
 ## Project structure
 
 ```
@@ -118,6 +120,7 @@ hermit/
 │   ├── test_v01.sh     # end-to-end backup and restore test
 │   ├── test_install.sh # installer test
 │   └── test_real_apt.sh # real apt, for throwaway machines only
+├── ROADMAP.md          # what is planned, and ideas for later
 ├── docs/               # usage, how it works, exit codes, FAQ
 ├── assets/             # logo and art
 └── .github/workflows/  # CI
@@ -128,6 +131,7 @@ hermit/
 - **Use a Linux drive (ext4).** FAT32, exFAT and NTFS drop Linux permissions and ownership. Hermit warns you when it detects one.
 - **Your backup is an unencrypted copy of your files** and may contain secrets. Treat the drive like a password.
 - **Always run `--dry-run` first** on a new machine.
+- **Read the package list before you say yes.** It can include drivers, kernels or a boot loader that only suit the old computer. [How to leave one out](docs/USAGE.md#reinstalling-your-packages-debian-and-ubuntu).
 - **Symlinks, and file names containing a tab or newline, are skipped** (with a warning).
 - **Hermit must be installed on the new machine** to restore. Your files are plain copies, so you can also copy them out of `hermit-backup/files/` by hand.
 
