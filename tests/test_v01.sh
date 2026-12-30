@@ -56,6 +56,22 @@ FBIN="$WORK/fakebin"
 mkdir -p "$FBIN"
 printf '#!/usr/bin/env bash\nprintf "git\\nzsh\\n"\n' >"$FBIN/apt-mark"
 chmod +x "$FBIN/apt-mark"
+# The fake apt-get only writes its arguments to a log. Nothing is installed.
+export APT_LOG="$WORK/apt-get.log"
+cat >"$FBIN/apt-cache" <<'EOF'
+#!/usr/bin/env bash
+shift
+for n in "$@"; do
+  case "$n" in
+    git) printf 'git:\n  Installed: (none)\n  Candidate: 1:2.43.0-1\n' ;;
+    zsh) [ -n "${NO_ZSH:-}" ] || printf 'zsh:\n  Installed: (none)\n  Candidate: 5.9-6\n' ;;
+  esac
+done
+EOF
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>"$APT_LOG"\nexit "${FAKE_GET_RC:-0}"\n' >"$FBIN/apt-get"
+printf '#!/usr/bin/env bash\nexec "$@"\n' >"$FBIN/sudo"
+chmod +x "$FBIN/apt-cache" "$FBIN/apt-get" "$FBIN/sudo"
 printf 'ID=ubuntu\nVERSION_ID="24.04"\nID_LIKE=debian\n' >"$WORK/os-release-ubuntu"
 printf 'ID=fedora\nVERSION_ID=41\n' >"$WORK/os-release-fedora"
 export PATH="$FBIN:$PATH"
@@ -173,23 +189,7 @@ else
 fi
 chmod 755 "$RO"
 
-# ---- packages on restore: fake apt-cache, apt-get and sudo ----------------
-# The fake apt-get only writes its arguments to a log. Nothing is installed.
-export APT_LOG="$WORK/apt-get.log"
-cat >"$FBIN/apt-cache" <<'EOF'
-#!/usr/bin/env bash
-shift
-for n in "$@"; do
-  case "$n" in
-    git) printf 'git:\n  Installed: (none)\n  Candidate: 1:2.43.0-1\n' ;;
-    zsh) [ -n "${NO_ZSH:-}" ] || printf 'zsh:\n  Installed: (none)\n  Candidate: 5.9-6\n' ;;
-  esac
-done
-EOF
-# shellcheck disable=SC2016
-printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>"$APT_LOG"\nexit "${FAKE_GET_RC:-0}"\n' >"$FBIN/apt-get"
-printf '#!/usr/bin/env bash\nexec "$@"\n' >"$FBIN/sudo"
-chmod +x "$FBIN/apt-cache" "$FBIN/apt-get" "$FBIN/sudo"
+# ---- packages on restore ---------------------------------------------------
 apt_calls() { if [ -e "$APT_LOG" ]; then cat "$APT_LOG"; fi; }
 
 run "$DST" "" restore "$DRIVE" --dry-run
@@ -226,6 +226,18 @@ if contains "not available on this machine: zsh"; then pass "it names the missin
 FAKE_GET_RC=100 run "$DST" "y
 " restore "$DRIVE" --install-packages
 check_rc "a failing apt-get exits 6" "$RC" 6
+
+# apt-cache itself is broken: only a run that was asked to install may fail.
+BADCACHE="$WORK/badcache"
+mkdir -p "$BADCACHE"
+printf '#!/usr/bin/env bash\nexit 1\n' >"$BADCACHE/apt-cache"
+chmod +x "$BADCACHE/apt-cache"
+PATH="$BADCACHE:$PATH" run "$DST" "" restore "$DRIVE"
+check_rc "a broken apt-cache does not fail a plain restore" "$RC" 0
+if contains "package plan"; then pass "but it says so"; else fail "but it says so"; fi
+PATH="$BADCACHE:$PATH" run "$DST" "y
+" restore "$DRIVE" --install-packages
+check_rc "a broken apt-cache fails --install-packages with 6" "$RC" 6
 
 DST3="$WORK/dst_home3"
 mkdir -p "$DST3"

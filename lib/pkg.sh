@@ -160,7 +160,8 @@ pkg_plan() {
 #   dry-run   print the plan and the exact command, change nothing
 #   report    say what could be installed, change nothing
 #   install   show the command, ask, then run it
-# Returns EX_PARTIAL if something was not available or apt-get failed.
+# In install mode, returns EX_PARTIAL if something was not available or apt
+# failed. The other modes only inform, so they never fail the restore.
 pkg_restore() {
   local backup=${1:-} mode=${2:-report}
   local plan action name old_id old_version answer=""
@@ -169,6 +170,7 @@ pkg_restore() {
 
   plan=$(pkg_plan "$backup/packages.tsv") || {
     warn "could not work out the package plan (is apt-cache working?)"
+    [ "$mode" = install ] || return 0
     return "$EX_PARTIAL"
   }
   while IFS=$'\t' read -r action name; do
