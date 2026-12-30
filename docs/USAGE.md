@@ -34,6 +34,8 @@ Before copying anything, it checks:
 
 The backup is written to `MyDrive/hermit-backup/`. See [HOW-IT-WORKS](HOW-IT-WORKS.md) for what is inside.
 
+On Debian and Ubuntu, Hermit also saves the names of the packages marked as manually installed to `packages.tsv`. On other systems it says so and saves only your files.
+
 ### If a backup already exists
 
 Hermit asks:
@@ -91,6 +93,29 @@ Restore starts straight away, with no confirmation question, so use `--dry-run` 
 - It never deletes anything, and it never writes to the drive.
 
 Running restore twice is safe: the second run finds everything already there and copies nothing.
+
+## Reinstalling your packages (Debian and Ubuntu)
+
+A dry run also shows the package plan and the exact command:
+
+| Action | Meaning |
+|--------|---------|
+| `install` | This machine's apt can install it. |
+| `missing` | This machine's apt does not know it. It will be skipped. |
+
+Packages that are already installed are only counted. To install:
+
+```bash
+sudo apt-get update      # on a fresh machine, or everything looks missing
+hermit restore /media/you/MyDrive --install-packages
+```
+
+Hermit restores your files first, then shows the `apt-get` command and asks. Anything except `y` installs nothing. It uses `sudo`, so you may be asked for your password.
+
+- **Read the list before you say yes.** It can include packages that only suit the old computer, such as graphics drivers, kernels or a boot loader (`grub-*`, `linux-*`, `nvidia-*`). To leave one out, delete its line from `hermit-backup/packages.tsv` on the drive.
+- Hermit passes `--no-remove`, so apt stops instead of removing something you already have.
+- If some packages are missing, the rest are installed and Hermit exits with code 6.
+- Snap, Flatpak and programs from extra apt sources (PPAs) are not set up for you.
 
 ## Environment variables
 

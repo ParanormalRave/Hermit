@@ -67,6 +67,8 @@ source "$REPO/lib/manifest.sh"
 source "$REPO/lib/restore.sh"
 # shellcheck source=/dev/null
 source "$REPO/lib/drive.sh"
+# shellcheck source=/dev/null
+source "$REPO/lib/pkg.sh"
 
 # Fix 1: a data row must contain exactly 3 tabs (4 fields).
 test_manifest_rejects_extra_field() {
@@ -483,6 +485,157 @@ check_val "rsync exit 23 is a partial backup" 6 "$(rsync_exit_to_hermit 23)"
 check_val "rsync exit 11 is a drive problem" 3 "$(rsync_exit_to_hermit 11)"
 check_val "rsync exit 12 is a drive problem" 3 "$(rsync_exit_to_hermit 12)"
 check_val "an unknown rsync exit is a plain failure" 1 "$(rsync_exit_to_hermit 5)"
+
+# ---- pkg_manager: a fake os-release file, never the real one ----
+OSR="$FAKE_HOME/os-release"
+osr() { printf '%b' "$1" >"$OSR"; pkg_manager "$OSR"; }
+check_val "pkg_manager: Ubuntu is apt" apt "$(osr 'ID=ubuntu\nID_LIKE=debian\n')"
+check_val "pkg_manager: Debian is apt" apt "$(osr 'ID=debian\n')"
+check_val "pkg_manager: a quoted ID still works" apt "$(osr 'ID="ubuntu"\n')"
+check_val "pkg_manager: Mint (ID_LIKE lists ubuntu debian) is apt" apt "$(osr 'ID=linuxmint\nID_LIKE="ubuntu debian"\n')"
+check_val "pkg_manager: no newline at the end of the file" apt "$(osr 'ID=debian')"
+check_val "pkg_manager: Fedora is unknown" unknown "$(osr 'ID=fedora\n')"
+check_val "pkg_manager: notdebian is not debian" unknown "$(osr 'ID=notdebian\n')"
+check_val "pkg_manager: an empty file is unknown" unknown "$(osr '')"
+check_val "pkg_manager: a missing file is unknown" unknown "$(pkg_manager "$FAKE_HOME/no-such-file")"
+PWNED="$FAKE_HOME/pwned"
+osr "ID=fedora\nX=\$(touch $PWNED)\n" >/dev/null
+if [ -e "$PWNED" ]; then fail "pkg_manager: it must never run the file"; else pass "pkg_manager: it never runs the file"; fi
+
+# ---- pkg_list_manual: a fake apt-mark stands in for the real one ----
+BIN="$FAKE_HOME/bin"
+mkdir -p "$BIN"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\ncat "%s/apt-mark.out"\nexit "${FAKE_APT_RC:-0}"\n' "$FAKE_HOME" >"$BIN/apt-mark"
+chmod +x "$BIN/apt-mark"
+pkgs() { printf '%b' "$1" >"$FAKE_HOME/apt-mark.out"; PATH="$BIN:$PATH" pkg_list_manual | tr '\n' ' '; }
+check_val "pkg_list_manual: sorted, no duplicates, no blank lines" "curl git zsh " "$(pkgs 'zsh\ngit\n\ncurl\ngit\n')"
+check_val "pkg_list_manual: a name that starts with a digit is kept" "0ad " "$(pkgs '0ad\n')"
+check_val "pkg_list_manual: a multiarch name is kept" "libc6:i386 " "$(pkgs 'libc6:i386\n')"
+check_val "pkg_list_manual: a name that looks like an option is dropped" "git " "$(pkgs '--yes\n-o\ngit\n')"
+# shellcheck disable=SC2016
+check_val "pkg_list_manual: names with spaces or shell characters are dropped" "git " "$(pkgs 'bad name\ngit;reboot\n$(id)\ngit\n')"
+check_val "pkg_list_manual: a name with an uppercase letter anywhere is dropped" "git " "$(pkgs 'Git\ngIt\ngit\n')"
+check_val "pkg_list_manual: an empty list prints nothing" "" "$(pkgs '')"
+printf 'git\n' >"$FAKE_HOME/apt-mark.out"
+out=$(FAKE_APT_RC=1 PATH="$BIN:$PATH" pkg_list_manual)
+rc=$?
+check_val "pkg_list_manual: a failing apt-mark is a failure" 1 "$rc"
+check_val "pkg_list_manual: a failing apt-mark prints nothing" "" "$out"
+mkdir -p "$FAKE_HOME/nobin"
+out=$(PATH="$FAKE_HOME/nobin" pkg_list_manual)
+rc=$?
+check_val "pkg_list_manual: a missing apt-mark is a failure" 1 "$rc"
+
+# ---- pkg_write_list: the rows that go into packages.tsv ----
+PL="$FAKE_HOME/packages.tsv"
+printf 'zsh\ngit\n' >"$FAKE_HOME/apt-mark.out"
+PATH="$BIN:$PATH" pkg_write_list apt "$PL"
+check_val "pkg_write_list: one row per package, tab-separated, sorted" "$(printf 'apt\tgit\napt\tzsh')" "$(cat "$PL")"
+printf '' >"$FAKE_HOME/apt-mark.out"
+PATH="$BIN:$PATH" pkg_write_list apt "$PL"
+rc=$?
+check_val "pkg_write_list: an empty list succeeds" 0 "$rc"
+check_val "pkg_write_list: an empty list writes an empty file" 0 "$(wc -c <"$PL" | tr -d ' ')"
+printf 'git\n' >"$FAKE_HOME/apt-mark.out"
+PL2="$FAKE_HOME/packages2.tsv"
+FAKE_APT_RC=1 PATH="$BIN:$PATH" pkg_write_list apt "$PL2"
+rc=$?
+check_val "pkg_write_list: a failing apt-mark is a failure" 1 "$rc"
+if [ -e "$PL2" ]; then fail "pkg_write_list: a failure leaves no file behind"; else pass "pkg_write_list: a failure leaves no file behind"; fi
+PL3="$FAKE_HOME/packages3.tsv"
+PATH="$BIN:$PATH" pkg_write_list dnf "$PL3"
+rc=$?
+check_val "pkg_write_list: an unsupported manager is a failure" 1 "$rc"
+if [ -e "$PL3" ]; then fail "pkg_write_list: an unsupported manager writes nothing"; else pass "pkg_write_list: an unsupported manager writes nothing"; fi
+
+# ---- pkg_os_field: one value out of os-release ----
+osf() { printf '%b' "$2" >"$OSR"; pkg_os_field "$1" "$OSR"; }
+check_val "pkg_os_field: ID" ubuntu "$(osf ID 'ID=ubuntu\nVERSION_ID="24.04"\n')"
+check_val "pkg_os_field: a quoted VERSION_ID loses its quotes" 24.04 "$(osf VERSION_ID 'ID=ubuntu\nVERSION_ID="24.04"\n')"
+check_val "pkg_os_field: a missing key prints nothing" "" "$(osf VERSION_ID 'ID=ubuntu\n')"
+check_val "pkg_os_field: the key must match exactly" "" "$(osf ID 'XID=foo\nID_LIKE=debian\n')"
+check_val "pkg_os_field: a value with a space is dropped" "" "$(osf ID 'ID=my os\n')"
+check_val "pkg_os_field: a value with shell characters is dropped" "" "$(osf ID 'ID=a;b\n')"
+check_val "pkg_os_field: a missing file prints nothing" "" "$(pkg_os_field ID "$FAKE_HOME/no-such-file")"
+check_val "pkg_os_field: no newline at the end of the file" debian "$(osf ID 'ID=debian')"
+
+# ---- meta_write: the source OS lines ----
+META2="$FAKE_HOME/meta2.env"
+meta_write "$META2" "0.2.0-test" "tester" "/home/tester" "ubuntu" "24.04" 2>/dev/null
+check_val "meta_write records the source OS id" 1 "$(grep -cx 'SOURCE_OS_ID=ubuntu' "$META2")"
+check_val "meta_write records the source OS version" 1 "$(grep -cx 'SOURCE_OS_VERSION=24.04' "$META2")"
+meta_write "$META2" "x" "tester" "/h" 2>/dev/null
+check_val "meta_write leaves the OS lines out when none is given" 0 "$(grep -c 'SOURCE_OS' "$META2")"
+if meta_write "$META2" "x" "u" "/h" $'bad\nos' "1" 2>/dev/null; then fail "meta_write rejects a newline in the OS id"; else pass "meta_write rejects a newline in the OS id"; fi
+
+
+# ---- pkg_read_list: reading packages.tsv back from a drive we do not trust ----
+PT="$FAKE_HOME/in.tsv"
+rl() { printf '%b' "$1" >"$PT"; pkg_read_list "$PT" 2>/dev/null | tr '\n' ' '; }
+check_val "pkg_read_list: names come back sorted and unique" "git zsh " "$(rl 'apt\tzsh\napt\tgit\napt\tgit\n')"
+check_val "pkg_read_list: a row for another manager is skipped" "git " "$(rl 'apt\tgit\ndnf\tvim\n')"
+check_val "pkg_read_list: a name that looks like an option is skipped" "git " "$(rl 'apt\t--yes\napt\t-o\napt\tgit\n')"
+# shellcheck disable=SC2016
+check_val "pkg_read_list: names with spaces or shell characters are skipped" "git " "$(rl 'apt\tbad name\napt\tgit;reboot\napt\t$(id)\napt\tgit\n')"
+check_val "pkg_read_list: an uppercase name is skipped" "git " "$(rl 'apt\tGit\napt\tgit\n')"
+check_val "pkg_read_list: a row with an extra field is skipped" "git " "$(rl 'apt\tgit\textra\napt\tgit\n')"
+check_val "pkg_read_list: a row with an empty name is skipped" "git " "$(rl 'apt\t\napt\t\tvim\napt\tgit\n')"
+check_val "pkg_read_list: a row with no tab is skipped" "git " "$(rl 'aptvim\napt\tgit\n')"
+check_val "pkg_read_list: blank lines are ignored" "git " "$(rl '\n\napt\tgit\n\n')"
+check_val "pkg_read_list: no newline at the end of the file" "git " "$(rl 'apt\tgit')"
+check_val "pkg_read_list: an empty file prints nothing" "" "$(rl '')"
+printf 'apt\tgit\ndnf\tvim\napt\t--yes\napt\ta\tb\n' >"$PT"
+check_val "pkg_read_list: it reports how many rows it skipped" 1 "$(pkg_read_list "$PT" 2>&1 >/dev/null | grep -c 'skipped 3 ')"
+printf 'apt\tgit\n' >"$PT"
+check_val "pkg_read_list: a clean file prints no warning" "" "$(pkg_read_list "$PT" 2>&1 >/dev/null)"
+printf 'apt\t\033[31mevil\n' >"$PT"
+check_val "pkg_read_list: it never prints the text of a bad row" 0 "$(pkg_read_list "$PT" 2>&1 | grep -c 'evil')"
+pkg_read_list "$FAKE_HOME/no-such-file" >/dev/null 2>&1
+check_val "pkg_read_list: a missing file is a failure" 1 "$?"
+
+# ---- pkg_plan: a fake apt-cache that answers for all names in one call ----
+cat >"$BIN/apt-cache" <<'EOF'
+#!/usr/bin/env bash
+printf 'call\n' >>"$HOME/apt-cache.log"
+[ -z "${FAKE_CACHE_RC:-}" ] || exit "$FAKE_CACHE_RC"
+shift
+for n in "$@"; do
+  case "$n" in
+    git) printf 'git:\n  Installed: (none)\n  Candidate: 1:2.43.0-1\n  Version table:\n' ;;
+    zsh) printf 'zsh:\n  Installed: (none)\n  Candidate: 5.9-6\n  Version table:\n' ;;
+    curl) printf 'curl:\n  Installed: 8.5.0-2\n  Candidate: 8.5.0-2\n  Version table:\n' ;;
+    ghost) printf 'ghost:\n  Installed: (none)\n  Candidate: (none)\n  Version table:\n' ;;
+    libc6:i386) printf 'libc6:i386:\n  Installed: (none)\n  Candidate: 2.39-0\n  Version table:\n' ;;
+    g.t) printf 'gxt:\n  Installed: (none)\n  Candidate: 9.9\n  Version table:\n' ;;
+  esac
+done
+EOF
+chmod +x "$BIN/apt-cache"
+plan_rows() { printf '%b' "$1" >"$PT"; PATH="$BIN:$PATH" pkg_plan "$PT" 2>/dev/null | tr '\t\n' ': '; }
+check_val "pkg_plan: have, install or missing, sorted by name" "have:curl missing:ghost install:git install:zsh " "$(plan_rows 'apt\tzsh\napt\tghost\napt\tgit\napt\tcurl\n')"
+check_val "pkg_plan: a package apt says nothing about is missing" "install:git missing:nosuchpkg " "$(plan_rows 'apt\tnosuchpkg\napt\tgit\n')"
+check_val "pkg_plan: a multiarch name works" "install:libc6:i386 " "$(plan_rows 'apt\tlibc6:i386\n')"
+check_val "pkg_plan: a dot is not a search pattern" "missing:g.t " "$(plan_rows 'apt\tg.t\n')"
+check_val "pkg_plan: an unsafe row never reaches the plan" "install:git " "$(plan_rows 'apt\t--yes\napt\tgit\n')"
+check_val "pkg_plan: an empty file gives an empty plan" "" "$(plan_rows '')"
+: >"$FAKE_HOME/apt-cache.log"
+plan_rows 'apt\tzsh\napt\tgit\napt\tcurl\n' >/dev/null
+check_val "pkg_plan: apt is asked once, not once per package" 1 "$(grep -c call "$FAKE_HOME/apt-cache.log")"
+printf 'apt\tgit\n' >"$PT"
+FAKE_CACHE_RC=1 PATH="$BIN:$PATH" pkg_plan "$PT" >/dev/null 2>&1
+check_val "pkg_plan: a failing apt-cache is a failure" 1 "$?"
+pkg_plan "$FAKE_HOME/no-such-file" >/dev/null 2>&1
+check_val "pkg_plan: a missing file is a failure" 1 "$?"
+if pkg_name_ok 'git-'; then fail "pkg_name_ok: a trailing dash (apt reads it as remove) is refused"; else pass "pkg_name_ok: a trailing dash (apt reads it as remove) is refused"; fi
+if pkg_name_ok 'g++'; then pass "pkg_name_ok: g++ is a fine name"; else fail "pkg_name_ok: g++ is a fine name"; fi
+
+PL4="$FAKE_HOME/packages4.tsv"
+ln -s /dev/full "$PL4"
+PATH="$BIN:$PATH" pkg_write_list apt "$PL4" 2>/dev/null
+check_val "pkg_write_list: a full drive is a failure" 1 "$?"
+if [ -L "$PL4" ]; then fail "pkg_write_list: a full drive leaves no half-written file"; else pass "pkg_write_list: a full drive leaves no half-written file"; fi
+
 
 # ---- add new tests ABOVE this line ----
 printf '\n%d failure(s)\n' "$fails"

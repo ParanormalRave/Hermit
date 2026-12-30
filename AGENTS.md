@@ -28,9 +28,10 @@ silently and supports `--dry-run`. Target: Debian/Ubuntu, bash 5, rsync.
 8. NEVER guess. If a path, flag, or behavior is not specified, ASK. Do not
    invent file names, folders, or features.
 
-## Scope — v0.1 ONLY
-IN: backup of user folders, manifest, restore, --dry-run.
-OUT: packages, dotfiles/configs, encryption, username remapping, other OSes.
+## Scope — v0.2 ONLY
+IN: backup of user folders, manifest, restore, --dry-run, apt package list and
+--install-packages.
+OUT: other package managers, dotfiles/configs, encryption, username remapping, other OSes.
 Do not add these or "prepare for" them.
 
 ## Files (create only these, one at a time, as needed)

@@ -2,12 +2,12 @@
 # hermit - save a user's home folders to a drive, and put them back later.
 set -euo pipefail
 
-HERMIT_VERSION="0.1.1"
+HERMIT_VERSION="0.2.0"
 BACKUP_DIRS=(Documents Downloads Desktop Pictures Videos Music)
 
 HERMIT_SCRIPT="$(readlink -f "${BASH_SOURCE[0]}")"
 HERMIT_DIR="$(dirname "$HERMIT_SCRIPT")"
-for lib in common paths manifest restore drive; do
+for lib in common paths manifest restore drive pkg; do
   if [ ! -r "$HERMIT_DIR/lib/$lib.sh" ]; then
     echo "hermit: missing library: $HERMIT_DIR/lib/$lib.sh" >&2
     exit 1
@@ -21,8 +21,14 @@ usage() {
 Usage: hermit <command> [options]
 
 Commands:
-  backup <drive-path>              Save home folders to <drive-path>/hermit-backup/
-  restore <drive-path> [--dry-run] Put files back under $HOME from the backup
+  backup <drive-path>              Save home folders and the package list to
+                                   <drive-path>/hermit-backup/
+  restore <drive-path> [options]   Put files back under $HOME from the backup
+
+Restore options:
+  --dry-run                        Show what would happen, change nothing
+  --install-packages               Also reinstall the saved apt packages. Shows
+                                   the command and asks before running it (sudo)
 
 Options:
   -h, --help                       Show this help
@@ -134,8 +140,20 @@ cmd_backup() {
   manifest_build "$files_dir" "$dest/manifest.tsv" ||
     error "could not write manifest"
 
-  meta_write "$dest/meta.env" "$HERMIT_VERSION" "$(id -un)" "$HOME" ||
+  local osr=${HERMIT_OS_RELEASE:-/etc/os-release}
+  local manager
+  manager=$(pkg_manager "$osr")
+
+  meta_write "$dest/meta.env" "$HERMIT_VERSION" "$(id -un)" "$HOME" \
+    "$(pkg_os_field ID "$osr")" "$(pkg_os_field VERSION_ID "$osr")" ||
     error "could not write meta.env"
+
+  if [ "$manager" = apt ]; then
+    pkg_write_list apt "$dest/packages.tsv" ||
+      warn "could not read the package list; your files are saved without it"
+  else
+    info "package list skipped: this is not an apt system"
+  fi
 
   local type size
   local file_count=0 total_bytes=0 human
@@ -159,11 +177,12 @@ cmd_backup() {
 }
 
 cmd_restore() {
-  local drive="" dry_run=false arg
+  local drive="" dry_run=false install=false arg
 
   for arg in "$@"; do
     case "$arg" in
       --dry-run) dry_run=true ;;
+      --install-packages) install=true ;;
       -*)
         warn "unknown option: $arg"
         usage >&2
@@ -195,15 +214,39 @@ cmd_restore() {
   manifest_read "$manifest" >/dev/null 2>&1 ||
     die "$EX_BACKUP" "manifest is unreadable or has a bad header: $manifest"
 
+  # Check what --install-packages needs before touching any file.
+  local list="$backup/packages.tsv" manager
+  manager=$(pkg_manager "${HERMIT_OS_RELEASE:-/etc/os-release}")
+  if [ "$install" = true ]; then
+    [ "$manager" = apt ] ||
+      die "$EX_DEPENDENCY" "--install-packages needs an apt system (Debian or Ubuntu)"
+    [ -r "$list" ] || die "$EX_BACKUP" "this backup has no package list: $list"
+  fi
+
   if [ "$dry_run" = true ]; then
     info "dry run: nothing will be changed"
   fi
   info "restore source: $backup"
-    if [ "$dry_run" = true ]; then
+
+  local files_rc=0 pkg_rc=0 mode=report
+  if [ "$dry_run" = true ]; then
+    mode=dry-run
     restore_dry_run "$backup"
   else
-    restore_apply "$backup" || exit "$?"
+    [ "$install" = false ] || mode=install
+    restore_apply "$backup" || files_rc=$?
   fi
+
+  if [ -r "$list" ]; then
+    if [ "$manager" = apt ]; then
+      pkg_restore "$backup" "$mode" || pkg_rc=$?
+    else
+      info "package list skipped: this is not an apt system"
+    fi
+  fi
+
+  [ "$files_rc" -eq 0 ] || exit "$files_rc"
+  [ "$pkg_rc" -eq 0 ] || exit "$pkg_rc"
 }
 
 main() {

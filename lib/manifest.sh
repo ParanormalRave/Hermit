@@ -147,10 +147,11 @@ manifest_build() {
 
 meta_write() {
   local file=${1:-} version=${2:-} user=${3:-} home=${4:-}
+  local os_id=${5:-} os_version=${6:-}
   local now
 
   [ -n "$file" ] || return 1
-  case "$version$user$home" in
+  case "$version$user$home$os_id$os_version" in
     *$'\n'*) return 1 ;;
   esac
 
@@ -160,5 +161,7 @@ meta_write() {
     printf 'BACKUP_DATE=%s\n' "$now"
     printf 'SOURCE_USER=%s\n' "$user"
     printf 'SOURCE_HOME=%s\n' "$home"
+    [ -z "$os_id" ] || printf 'SOURCE_OS_ID=%s\n' "$os_id"
+    [ -z "$os_version" ] || printf 'SOURCE_OS_VERSION=%s\n' "$os_version"
   } > "$file"
 }

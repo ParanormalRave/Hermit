@@ -44,11 +44,38 @@ run() {
   RC=$?
 }
 
+# check_rc NAME ACTUAL WANTED   passes when the exit code is the one we wanted
 check_rc() {
-  if [ "$RC" -eq "$2" ]; then pass "$1"; else fail "$1 (exit $RC, wanted $2)"; fi
+  if [ "$2" -eq "$3" ]; then pass "$1"; else fail "$1 (exit $2, wanted $3)"; fi
 }
 
 contains() { printf '%s' "$OUT" | grep -qF -- "$1"; }
+
+# ---- a fake apt world: fake apt-mark on PATH, fake os-release files ---------
+FBIN="$WORK/fakebin"
+mkdir -p "$FBIN"
+printf '#!/usr/bin/env bash\nprintf "git\\nzsh\\n"\n' >"$FBIN/apt-mark"
+chmod +x "$FBIN/apt-mark"
+# The fake apt-get only writes its arguments to a log. Nothing is installed.
+export APT_LOG="$WORK/apt-get.log"
+cat >"$FBIN/apt-cache" <<'EOF'
+#!/usr/bin/env bash
+shift
+for n in "$@"; do
+  case "$n" in
+    git) printf 'git:\n  Installed: (none)\n  Candidate: 1:2.43.0-1\n' ;;
+    zsh) [ -n "${NO_ZSH:-}" ] || printf 'zsh:\n  Installed: (none)\n  Candidate: 5.9-6\n' ;;
+  esac
+done
+EOF
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>"$APT_LOG"\nexit "${FAKE_GET_RC:-0}"\n' >"$FBIN/apt-get"
+printf '#!/usr/bin/env bash\nexec "$@"\n' >"$FBIN/sudo"
+chmod +x "$FBIN/apt-cache" "$FBIN/apt-get" "$FBIN/sudo"
+printf 'ID=ubuntu\nVERSION_ID="24.04"\nID_LIKE=debian\n' >"$WORK/os-release-ubuntu"
+printf 'ID=fedora\nVERSION_ID=41\n' >"$WORK/os-release-fedora"
+export PATH="$FBIN:$PATH"
+export HERMIT_OS_RELEASE="$WORK/os-release-ubuntu"
 
 # ---- the fake world -------------------------------------------------------
 SRC="$WORK/src_home"
@@ -80,6 +107,29 @@ if contains "not a regular file"; then pass "backup reports the symlink it skipp
 check "the drive holds a copy of the spaced filename" test -f "$BK/files/Documents/my notes.txt"
 check "the drive copy contains no symlinks" test -z "$(find "$BK/files" -type l)"
 check "backup left no probe file behind" test -z "$(find "$DRIVE" -name '.hermit-probe.*')"
+
+# ---- the package list --------------------------------------------------------
+check "backup wrote packages.tsv: one apt row per package" test "$(cat "$BK/packages.tsv")" = "$(printf 'apt\tgit\napt\tzsh')"
+check "meta.env records the source OS id" grep -qx 'SOURCE_OS_ID=ubuntu' "$BK/meta.env"
+check "meta.env records the source OS version" grep -qx 'SOURCE_OS_VERSION=24.04' "$BK/meta.env"
+
+D_FED="$WORK/drive_fedora"
+mkdir -p "$D_FED"
+HERMIT_OS_RELEASE="$WORK/os-release-fedora" run "$SRC" "" backup "$D_FED"
+check_rc "backup on a non-apt machine still exits 0" "$RC" 0
+check "a non-apt machine gets no packages.tsv" test ! -e "$D_FED/hermit-backup/packages.tsv"
+check "a non-apt machine still records its OS" grep -qx 'SOURCE_OS_ID=fedora' "$D_FED/hermit-backup/meta.env"
+
+D_BAD="$WORK/drive_badapt"
+BADBIN="$WORK/badbin"
+mkdir -p "$D_BAD" "$BADBIN"
+printf '#!/usr/bin/env bash\nexit 1\n' >"$BADBIN/apt-mark"
+chmod +x "$BADBIN/apt-mark"
+PATH="$BADBIN:$PATH" run "$SRC" "" backup "$D_BAD"
+check_rc "a broken apt-mark does not fail the backup" "$RC" 0
+check "a broken apt-mark still saves the files" test -f "$D_BAD/hermit-backup/manifest.tsv"
+check "a broken apt-mark leaves no packages.tsv" test ! -e "$D_BAD/hermit-backup/packages.tsv"
+if contains "package list"; then pass "it says the package list could not be saved"; else fail "it says the package list could not be saved"; fi
 
 # ---- dry run changes nothing ---------------------------------------------
 run "$DST" "" restore "$DRIVE" --dry-run
@@ -138,6 +188,68 @@ else
   check_rc "backup to a read-only drive exits 3" "$RC" 3
 fi
 chmod 755 "$RO"
+
+# ---- packages on restore ---------------------------------------------------
+apt_calls() { if [ -e "$APT_LOG" ]; then cat "$APT_LOG"; fi; }
+
+run "$DST" "" restore "$DRIVE" --dry-run
+check_rc "dry run with packages exits 0" "$RC" 0
+if contains "would install 2 package(s)"; then pass "dry run lists the packages"; else fail "dry run lists the packages"; fi
+if contains "apt-get install --no-remove -- git zsh"; then pass "dry run shows the exact command"; else fail "dry run shows the exact command"; fi
+run "$DST" "y
+" restore "$DRIVE" --dry-run --install-packages
+check "dry run wins over --install-packages" test -z "$(apt_calls)"
+
+run "$DST" "y
+" restore "$DRIVE"
+check_rc "a plain restore exits 0" "$RC" 0
+check "a plain restore never installs" test -z "$(apt_calls)"
+if contains "--install-packages"; then pass "a plain restore says how to install"; else fail "a plain restore says how to install"; fi
+
+run "$DST" "n
+" restore "$DRIVE" --install-packages
+check_rc "answering no to the install exits 0" "$RC" 0
+check "answering no installs nothing" test -z "$(apt_calls)"
+run "$DST" "" restore "$DRIVE" --install-packages
+check "no answer at all installs nothing" test -z "$(apt_calls)"
+
+run "$DST" "y
+" restore "$DRIVE" --install-packages
+check_rc "answering yes installs and exits 0" "$RC" 0
+check "apt-get got exactly the planned command" test "$(apt_calls)" = "install --no-remove -- git zsh"
+
+NO_ZSH=1 run "$DST" "y
+" restore "$DRIVE" --install-packages
+check_rc "a package this machine does not have exits 6" "$RC" 6
+check "the available packages are still installed" test "$(apt_calls | tail -n 1)" = "install --no-remove -- git"
+if contains "not available on this machine: zsh"; then pass "it names the missing package"; else fail "it names the missing package"; fi
+FAKE_GET_RC=100 run "$DST" "y
+" restore "$DRIVE" --install-packages
+check_rc "a failing apt-get exits 6" "$RC" 6
+
+# apt-cache itself is broken: only a run that was asked to install may fail.
+BADCACHE="$WORK/badcache"
+mkdir -p "$BADCACHE"
+printf '#!/usr/bin/env bash\nexit 1\n' >"$BADCACHE/apt-cache"
+chmod +x "$BADCACHE/apt-cache"
+PATH="$BADCACHE:$PATH" run "$DST" "" restore "$DRIVE"
+check_rc "a broken apt-cache does not fail a plain restore" "$RC" 0
+if contains "package plan"; then pass "but it says so"; else fail "but it says so"; fi
+PATH="$BADCACHE:$PATH" run "$DST" "y
+" restore "$DRIVE" --install-packages
+check_rc "a broken apt-cache fails --install-packages with 6" "$RC" 6
+
+DST3="$WORK/dst_home3"
+mkdir -p "$DST3"
+HERMIT_OS_RELEASE="$WORK/os-release-fedora" run "$DST3" "y
+" restore "$DRIVE" --install-packages
+check_rc "--install-packages without apt exits 7" "$RC" 7
+check "and it stops before touching any file" test -z "$(ls -A "$DST3")"
+HERMIT_OS_RELEASE="$WORK/os-release-fedora" run "$DST3" "" restore "$DRIVE"
+check_rc "a plain restore without apt still works" "$RC" 0
+run "$DST" "y
+" restore "$D_FED" --install-packages
+check_rc "--install-packages with no saved list exits 5" "$RC" 5
 
 # ---- the overwrite prompt (last: it moves the backup) ---------------------
 run "$SRC" "n
