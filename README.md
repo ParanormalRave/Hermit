@@ -1,43 +1,50 @@
-# 🐚 Hermit
-
-![CI](https://github.com/ParanormalRave/Hermit/actions/workflows/ci.yml/badge.svg)
-
-<!-- When assets/hermit-crab-blue.svg is in the repo, remove these comment markers to show the logo:
 <p align="center">
-  <img src="assets/hermit-crab-blue.svg" alt="Hermit, a hermit crab in its shell" width="160">
+  <img src="docs/images/cover.webp" alt="Hermit. Same you, new shell. Move your files and apps to your next Linux machine." width="100%">
 </p>
--->
 
-**Same you, new shell.** Hermit backs up your files, software list, and app settings to a drive, then moves everything back into the right places on a brand-new machine with one command.
+<h3 align="center">Back up to a drive. Restore on a new Linux machine with one command.</h3>
 
-> **Status: v0.2, files and apt packages.** Hermit backs up and restores your Documents, Downloads, Desktop, Pictures, Videos and Music. On Debian and Ubuntu it also saves the list of packages you installed and can reinstall them. App settings are planned, not built yet. See the [roadmap](#roadmap).
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="docs/USAGE.md">Using Hermit</a> ·
+  <a href="docs/HOW-IT-WORKS.md">How it works</a> ·
+  <a href="docs/FAQ.md">FAQ</a> ·
+  <a href="ROADMAP.md">Roadmap</a>
+</p>
 
----
+<p align="center">
+  <a href="https://github.com/ParanormalRave/Hermit/actions/workflows/ci.yml"><img src="https://github.com/ParanormalRave/Hermit/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
+  <a href="https://github.com/ParanormalRave/Hermit/releases"><img src="https://img.shields.io/github/v/release/ParanormalRave/Hermit?color=111112" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-111112" alt="MIT license"></a>
+</p>
 
-## The problem
-
-Setting up a new computer is a mess. You copy Videos to Videos, Downloads to Downloads, Desktop to Desktop, then spend a weekend remembering which software you had installed and how you had it configured.
-
-## The idea
-
-Plug in your drive, run one command, and Hermit puts everything back where it belongs.
+A new laptop usually costs you a weekend: copying folders, then trying to remember every app you had. Hermit saves your files and your list of apps to a drive, then puts them back where they belong.
 
 ```bash
-hermit backup /media/mydrive
-hermit restore /media/mydrive --dry-run   # see what would happen first
-hermit restore /media/mydrive
-hermit restore /media/mydrive --install-packages   # files, then your apt packages (asks first)
+hermit backup /media/mydrive                        # on the old machine
+hermit restore /media/mydrive --install-packages    # on the new one
 ```
 
-## Install
+## What goes on the drive
 
-One command:
+![The drive holds three things: files, packages.tsv and manifest.tsv](docs/images/drive.webp)
+
+- **Your files.** Documents, Downloads, Desktop, Pictures, Videos and Music, as plain copies you can open without Hermit.
+- **Your list of apps.** On Debian and Ubuntu, the apt packages you installed. Hermit saves the names, not the programs, and reinstalls them on the new machine.
+- **A manifest.** What was saved and where it goes.
+
+## Install
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ParanormalRave/Hermit/master/install.sh | bash
 ```
 
-Want to read it first? Fair.
+![The installer in a terminal, with a hermit crab drawn in letters](docs/images/terminal.webp)
+
+You need `git` and `rsync`. It installs into your home folder and never asks for sudo. Make sure `~/.local/bin` is in your `PATH`, then check it with `hermit --version`.
+
+<details>
+<summary>Read the script first, or install by hand</summary>
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/ParanormalRave/Hermit/master/install.sh
@@ -45,122 +52,84 @@ less install.sh
 bash install.sh
 ```
 
-Prefer to do it by hand?
-
 ```bash
 git clone https://github.com/ParanormalRave/Hermit.git ~/.local/share/hermit
 mkdir -p ~/.local/bin
 ln -s ~/.local/share/hermit/hermit ~/.local/bin/hermit
 ```
 
-Make sure `~/.local/bin` is in your `PATH`, then check it works:
+</details>
 
-```bash
-hermit --version
-```
+## From one laptop to another
 
-## How it works
+![An old laptop with the drive plugged in, next to a new laptop](docs/images/move.webp)
 
-Hermit is built around a **manifest**, a file that records what was saved and where each thing belongs.
+1. **Pack.** Plug the drive into the old laptop and run `hermit backup /media/mydrive`.
+2. **Look.** On the new laptop, run `hermit restore /media/mydrive --dry-run`. It shows the whole plan and changes nothing.
+3. **Unpack.** Run `hermit restore /media/mydrive`. Add `--install-packages` to bring your apps back too.
 
-1. **Backup** checks the drive (it can really be written to, and has enough free space), copies your standard folders to it, and writes a manifest. On an apt system it also saves the list of packages you installed. App configs come in a later version.
-2. **Restore** reads the manifest, plans what to do, and puts the files back into the home folder of whoever runs it, so a new username is fine. It never overwrites a file that already exists. With `--install-packages` it also reinstalls your software from the saved list, after showing you the command and asking.
+A new username is fine. Files go into the home folder of whoever runs the restore.
 
-Hermit does **not** copy installed programs. Programs are scattered across the system and can't be moved by copying folders. Instead it saves the *list* of what you had installed and reinstalls it on the new machine.
+## It asks first
 
-More detail: [How it works](docs/HOW-IT-WORKS.md).
+![Hermit shows the exact apt command and waits for a yes](docs/images/ask.webp)
 
-## Features
+- **Never overwrites.** A file that is already there is skipped. Run a restore twice and the second one copies nothing.
+- **Shows the command.** You see exactly what will be installed. Anything but `y` installs nothing.
+- **Stays in your home folder.** Every path on the drive is checked, and Hermit refuses to write anywhere else.
+- **Checks the drive.** It tests that it can write and that there is room before it copies.
 
-- [x] Files restored to their proper folders (Documents, Downloads, Videos, Desktop, etc.)
-- [x] `--dry-run` mode, with nothing changed until you say so
-- [x] Summary of what was restored, skipped, or failed, with clear exit codes
-- [x] Safety checks: real write test, free-space check, warning for drives that lose permissions
-- [x] Restore never overwrites and never writes outside your home folder
-- [x] Package list capture and reinstall (apt)
-- [ ] App settings and dotfiles (`~/.config`, `~/.local/share`)
-- [ ] Username and path remapping inside config files (plain files already work, since paths are saved relative to your home)
-- [ ] Optional encryption for sensitive files (SSH keys, `.env`, tokens)
+## Good to know
 
-## Platform support
+- **The backup is not encrypted.** It may hold private files, so treat the drive like a password.
+- **Use a Linux drive (ext4).** FAT32, exFAT and NTFS lose Linux permissions. Hermit warns you when it finds one.
+- **Read the package list before you say yes.** It can include drivers or a boot loader that only suit the old computer. [How to leave one out](docs/USAGE.md#reinstalling-your-packages-debian-and-ubuntu).
+- **Some things are skipped, with a warning:** symlinks, and file names containing a tab or a new line.
+- **App settings and dotfiles are not saved yet.** They come in v0.3.
 
-| Platform | Status |
-|---|---|
-| Debian / Ubuntu | 🎯 First target (tests run on Ubuntu in CI) |
-| Other Linux (Fedora, Arch) | 🕒 Developed on Fedora; package-manager adapters come later |
-| macOS | 🕒 Later |
-| Windows | ❓ Maybe via WSL |
+## Where it works
+
+| System | Files | Apps |
+| --- | --- | --- |
+| Debian, Ubuntu | Yes, tested on Ubuntu in CI | Yes, with apt |
+| Fedora, Arch and other Linux | Yes, developed on Fedora | Later |
+| macOS | Later | Later |
 
 ## Roadmap
 
-- [x] **v0.1:** Files + manifest (backup and restore, dry-run)
-- [x] **v0.2:** Package list capture and reinstall (apt)
-- [ ] **v0.3:** App configs and dotfiles
-- [ ] **v0.4:** Username/path remapping
-- [ ] **v0.5:** Encryption and safety checks
-- [ ] **v1.0:** Stable release with docs and tests
+| Version | What | Status |
+| --- | --- | --- |
+| v0.1 | Files, manifest and dry run | Done |
+| v0.2 | Apps, on Debian and Ubuntu | Done |
+| v0.3 | App settings and dotfiles | Next |
+| v0.4 | Old paths fixed for a new username | Planned |
+| v0.5 | Encryption | Planned |
+| v1.0 | Stable | Planned |
 
-More detail, and ideas for later: [ROADMAP.md](ROADMAP.md).
+More detail, and ideas for later, in [ROADMAP.md](ROADMAP.md).
 
-## Project structure
+## Develop
 
-```
-hermit/
-├── hermit              # main entry point (CLI)
-├── install.sh          # one-command installer
-├── lib/
-│   ├── common.sh       # logging, colors, exit codes
-│   ├── paths.sh        # path validation and mapping
-│   ├── manifest.sh     # build and read the manifest, write meta.env
-│   ├── restore.sh      # restore plan, dry run, apply
-│   ├── drive.sh        # drive checks: write test, free space, filesystem
-│   └── pkg.sh          # package lists: capture, plan, install
-├── tests/
-│   ├── test_lib.sh     # unit tests
-│   ├── test_v01.sh     # end-to-end backup and restore test
-│   ├── test_install.sh # installer test
-│   └── test_real_apt.sh # real apt, for throwaway machines only
-├── ROADMAP.md          # what is planned, and ideas for later
-├── docs/               # usage, how it works, exit codes, FAQ
-├── assets/             # logo and art
-└── .github/workflows/  # CI
-```
-
-## Things to know
-
-- **Use a Linux drive (ext4).** FAT32, exFAT and NTFS drop Linux permissions and ownership. Hermit warns you when it detects one.
-- **Your backup is an unencrypted copy of your files** and may contain secrets. Treat the drive like a password.
-- **Always run `--dry-run` first** on a new machine.
-- **Read the package list before you say yes.** It can include drivers, kernels or a boot loader that only suit the old computer. [How to leave one out](docs/USAGE.md#reinstalling-your-packages-debian-and-ubuntu).
-- **Symlinks, and file names containing a tab or newline, are skipped** (with a warning).
-- **Hermit must be installed on the new machine** to restore. Your files are plain copies, so you can also copy them out of `hermit-backup/files/` by hand.
-
-## Documentation
-
-- [Using Hermit](docs/USAGE.md)
-- [How it works](docs/HOW-IT-WORKS.md)
-- [Exit codes](docs/EXIT-CODES.md)
-- [FAQ](docs/FAQ.md)
-
-## Testing
-
-The tests are plain bash and run in a temporary fake home, never touching your real files.
+Hermit is plain bash. The tests run in a temporary fake home and never touch your real files.
 
 ```bash
-bash tests/test_lib.sh     # the building blocks
-bash tests/test_v01.sh     # a full backup and restore, checked end to end
-bash tests/test_install.sh # the installer, in a fake home
+bash tests/test_lib.sh       # the building blocks
+bash tests/test_v01.sh       # a full backup and restore
+bash tests/test_install.sh   # the installer
 ```
 
-GitHub Actions runs ShellCheck and all the tests on Ubuntu for every pull request, including one that installs a small package with the real apt.
+| Path | Holds |
+| --- | --- |
+| `hermit` | The command itself |
+| `lib/` | Paths, manifest, restore, drive checks, packages |
+| `install.sh` | The one-command installer |
+| `tests/` | Tests. `test_real_apt.sh` is for throwaway machines only |
+| `website/` | The landing page (React and Vite) |
+| `docs/` | [Usage](docs/USAGE.md), [how it works](docs/HOW-IT-WORKS.md), [exit codes](docs/EXIT-CODES.md), [FAQ](docs/FAQ.md) |
 
-## Getting help
+## Help and contributing
 
-Open an [issue](https://github.com/ParanormalRave/Hermit/issues) and include `hermit --version`, your distribution, the command you ran, and the full output.
-
-## Contributing
-
-Ideas, bug reports, and pull requests are welcome. For anything bigger than a small fix, please open an issue first so we can talk about it.
+Found a bug? [Open an issue](https://github.com/ParanormalRave/Hermit/issues) with the output of `hermit --version`, your distribution, the command you ran and everything it printed. Pull requests are welcome. For anything bigger than a small fix, open an issue first.
 
 ## License
 
