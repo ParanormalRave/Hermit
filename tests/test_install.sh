@@ -129,5 +129,26 @@ mkdir -p "$H9"
 OUT=$(env HOME="$H9" HERMIT_REPO="$SRC" HERMIT_CRAB=never bash "$INSTALL" 2>&1)
 if printf '%s\n' "$OUT" | grep -qF -- "$first_crab_line"; then fail "HERMIT_CRAB=never hides the crab"; else pass "HERMIT_CRAB=never hides the crab"; fi
 
+# ---- the animation: a fake sleep counts the pauses, so the tests stay fast ----
+SBIN="$WORK/sbin"
+SLEEPS="$WORK/sleeps"
+mkdir -p "$SBIN"
+printf '#!/usr/bin/env bash\necho x >>"%s"\n' "$SLEEPS" >"$SBIN/sleep"
+chmod +x "$SBIN/sleep"
+# panel NAME ANIM -- installs in its own home, prints only the panel
+panel() {
+  mkdir -p "$WORK/$1/home"
+  : >"$SLEEPS"
+  env HOME="$WORK/$1/home" PATH="$SBIN:$PATH" HERMIT_REPO="$SRC" HERMIT_CRAB=always HERMIT_COLS=200 \
+    HERMIT_ANIM="$2" bash "$INSTALL" 2>&1 | grep -v 'hermit-install'
+}
+moving=$(panel h10 always)
+if [ -s "$SLEEPS" ]; then pass "HERMIT_ANIM=always animates the panel"; else fail "HERMIT_ANIM=always animates the panel"; fi
+still=$(panel h11 never)
+if [ -s "$SLEEPS" ]; then fail "HERMIT_ANIM=never is instant"; else pass "HERMIT_ANIM=never is instant"; fi
+if [ -n "$still" ] && [ "$moving" = "$still" ]; then pass "animated or not, the panel says the same thing"; else fail "animated or not, the panel says the same thing"; fi
+panel h12 auto >/dev/null
+if [ -s "$SLEEPS" ]; then fail "no animation when output is not a terminal"; else pass "no animation when output is not a terminal"; fi
+
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]
