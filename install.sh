@@ -7,6 +7,7 @@
 #   HERMIT_REF=v0.1.0   install a specific tag or branch instead of the default branch
 #   HERMIT_HOME=DIR     where to keep the code   (default: ~/.local/share/hermit)
 #   HERMIT_BIN=DIR      where to put the command (default: ~/.local/bin)
+#   HERMIT_ANIM=never   show the crab at once, without the animation
 set -euo pipefail
 
 say() { printf '[hermit-install] %s\n' "$*" >&2; }
@@ -37,13 +38,37 @@ terminal_cols() {
   printf '%s\n' "$cols"
 }
 
+# Animate the panel? HERMIT_ANIM=always|never|auto (auto = only on a real terminal).
+anim_wanted() {
+  case ${HERMIT_ANIM:-auto} in
+    never) return 1 ;;
+    always) return 0 ;;
+    *) [ -t 2 ] ;;
+  esac
+}
+
+# type_out TEXT ANIMATE -- prints TEXT and a newline, three letters at a time
+# when ANIMATE is yes. If sleep cannot do fractions, it just prints faster.
+type_out() {
+  local text=$1 i
+  if [ "$2" = yes ]; then
+    for ((i = 0; i < ${#text}; i += 3)); do
+      printf '%s' "${text:i:3}" >&2
+      sleep 0.012 2>/dev/null || true
+    done
+    printf '\n' >&2
+  else
+    printf '%s\n' "$text" >&2
+  fi
+}
+
 # The crab with the facts beside it when the terminal is wide, under it when it is
 # not, and nothing at all when even the crab does not fit. Returns 1 if nothing was
 # printed, so the caller can fall back to plain text.
 show_panel() {
   local version=$1 link=$2 dir=$3 file=$4
   local -a art=() text=()
-  local line width=0 tw=0 cols on='' off='' i j top
+  local line width=0 tw=0 cols on='' off='' i j top anim=no
   [ -f "$file" ] || return 1
 
   while IFS= read -r line || [ -n "$line" ]; do
@@ -70,6 +95,8 @@ show_panel() {
     off=$'\033[0m'
   fi
 
+  if anim_wanted; then anim=yes; fi
+
   printf '\n' >&2
   if [ "$cols" -ge $((width + 2 + tw)) ] && [ "${#art[@]}" -ge "${#text[@]}" ]; then
     top=7
@@ -77,14 +104,17 @@ show_panel() {
       line=''
       j=$((i - top))
       if [ "$j" -ge 0 ] && [ "$j" -lt "${#text[@]}" ]; then line=${text[$j]}; fi
-      printf '%s%-*s%s  %s\n' "$on" "$width" "${art[$i]}" "$off" "$line" >&2
+      printf '%s%-*s%s  ' "$on" "$width" "${art[$i]}" "$off" >&2
+      type_out "$line" "$anim"
+      if [ "$anim" = yes ]; then sleep 0.02 2>/dev/null || true; fi
     done
   else
     for line in "${art[@]}"; do
       printf '%s%s%s\n' "$on" "$line" "$off" >&2
+      if [ "$anim" = yes ]; then sleep 0.02 2>/dev/null || true; fi
     done
     printf '\n' >&2
-    printf '%s\n' "${text[@]}" >&2
+    for line in "${text[@]}"; do type_out "$line" "$anim"; done
   fi
   printf '\n' >&2
 }
