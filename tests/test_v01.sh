@@ -71,6 +71,7 @@ EOF
 # shellcheck disable=SC2016
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>"$APT_LOG"\nexit "${FAKE_GET_RC:-0}"\n' >"$FBIN/apt-get"
 printf '#!/usr/bin/env bash\nexec "$@"\n' >"$FBIN/sudo"
+
 chmod +x "$FBIN/apt-cache" "$FBIN/apt-get" "$FBIN/sudo"
 printf 'ID=ubuntu\nVERSION_ID="24.04"\nID_LIKE=debian\n' >"$WORK/os-release-ubuntu"
 printf 'ID=fedora\nVERSION_ID=41\n' >"$WORK/os-release-fedora"
@@ -175,6 +176,19 @@ run "$SRC" "" backup
 check_rc "backup with no drive exits 2" "$RC" 2
 run "$SRC" "" backup "$WORK/no_such_drive"
 check_rc "backup to a missing drive exits 3" "$RC" 3
+mkdir -p "$WORK/typo_drive"                                        
+run "$SRC" "" backup "$WORK/typo_drive" --nonsense                 
+check_rc "backup with an unknown option exits 2" "$RC" 2           
+check "and nothing was written to that drive" test ! -e "$WORK/typo_drive/hermit-backup" 
+run "$SRC" "" backup "$WORK/typo_drive" extra
+check_rc "backup with two drive paths exits 2" "$RC" 2
+mkdir -p "$SRC/Documents/usb"
+run "$SRC" "" backup "$SRC/Documents/usb"
+check_rc "a drive inside a saved folder exits 3" "$RC" 3
+check "and no backup was made inside it" test ! -e "$SRC/Documents/usb/hermit-backup"
+ln -s "$SRC/Documents/usb" "$WORK/usb_link"
+run "$SRC" "" backup "$WORK/usb_link"
+check_rc "a link to a drive inside a saved folder exits 3" "$RC" 3
 run "$SRC" "" --version
 check_rc "--version exits 0" "$RC" 0
 

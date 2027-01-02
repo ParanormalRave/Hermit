@@ -101,10 +101,13 @@ A new username is fine. Files go into the home folder of whoever runs the restor
 | --- | --- | --- |
 | v0.1 | Files, manifest and dry run | Done |
 | v0.2 | Apps, on Debian and Ubuntu | Done |
-| v0.3 | App settings and dotfiles | Next |
-| v0.4 | Old paths fixed for a new username | Planned |
+| v0.3 | Your own folders, app settings and dotfiles | Next |
+| v0.4 | Fedora and Red Hat apps, old paths fixed for a new username | Planned |
 | v0.5 | Encryption | Planned |
+| v0.6 | One command to move between two servers | Planned |
+| v0.7 | A visual app, running on your own computer | Planned |
 | v1.0 | Stable | Planned |
+| v1.1 | Windows, starting with files | Planned |
 
 More detail, and ideas for later, in [ROADMAP.md](ROADMAP.md).
 

@@ -37,7 +37,25 @@ EOF
 }
 
 cmd_backup() {
-  local drive=${1:-}
+    local drive="" arg
+
+  for arg in "$@"; do
+    case "$arg" in
+      -*)
+        warn "unknown option: $arg"
+        usage >&2
+        exit 2
+        ;;
+      *)
+        if [ -n "$drive" ]; then
+          warn "too many arguments"
+          usage >&2
+          exit 2
+        fi
+        drive=$arg
+        ;;
+    esac
+  done
 
   if [ -z "$drive" ]; then
     warn "missing drive path"
@@ -68,6 +86,18 @@ cmd_backup() {
   if [ "${#found[@]}" -eq 0 ]; then
     error "none of the standard folders exist under $HOME"
   fi
+
+    local drive_real folder_real
+  drive_real=$(realpath -- "$drive") || die "$EX_DRIVE" "cannot resolve: $drive"
+  for folder in "${found[@]}"; do
+    folder_real=$(realpath -- "$HOME/$folder") || error "cannot resolve: $HOME/$folder"
+    case "$drive_real/" in
+      "$folder_real"/*)
+        die "$EX_DRIVE" "the drive is inside $folder, so the backup would copy itself: $drive"
+        ;;
+    esac
+  done
+
   info "will save: ${found[*]}"
 
   local fstype need free need_h free_h
