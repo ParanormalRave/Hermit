@@ -47,7 +47,7 @@ Restore reads this list to decide what to do. Names containing a tab or newline 
 `meta.env` is a few `KEY=value` lines:
 
 ```
-HERMIT_VERSION=0.2.0
+HERMIT_VERSION=0.2.1
 BACKUP_DATE=2026-11-26T15:04:05Z
 SOURCE_USER=rave
 SOURCE_HOME=/home/rave
