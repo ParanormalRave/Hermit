@@ -182,6 +182,13 @@ check_rc "backup with an unknown option exits 2" "$RC" 2
 check "and nothing was written to that drive" test ! -e "$WORK/typo_drive/hermit-backup" 
 run "$SRC" "" backup "$WORK/typo_drive" extra
 check_rc "backup with two drive paths exits 2" "$RC" 2
+mkdir -p "$SRC/Documents/usb"
+run "$SRC" "" backup "$SRC/Documents/usb"
+check_rc "a drive inside a saved folder exits 3" "$RC" 3
+check "and no backup was made inside it" test ! -e "$SRC/Documents/usb/hermit-backup"
+ln -s "$SRC/Documents/usb" "$WORK/usb_link"
+run "$SRC" "" backup "$WORK/usb_link"
+check_rc "a link to a drive inside a saved folder exits 3" "$RC" 3
 run "$SRC" "" --version
 check_rc "--version exits 0" "$RC" 0
 
